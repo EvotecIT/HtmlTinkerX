@@ -66,6 +66,44 @@ public sealed class HtmlBrowserPolicyProxyRelayTests {
         }
     }
 
+    [Fact]
+    public async Task DisposingProxyClosesBothPeersOfAnEstablishedTunnel() {
+        TcpListener origin = new(IPAddress.Loopback, 0);
+        origin.Start();
+        try {
+            int originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+            HtmlBrowserNetworkPolicy policy = new(allowedHosts: new[] { "render.invalid" });
+            HtmlBrowserNetworkPolicyEvaluator evaluator = new(policy, _ => Task.FromResult(new[] { IPAddress.Loopback }));
+            await using HtmlBrowserPolicyProxy proxy = new(evaluator);
+            using TcpClient browser = new();
+            TcpClient? remote = null;
+            using CancellationTokenSource setupDeadline = new(TimeSpan.FromSeconds(5));
+            using CancellationTokenRegistration abortSetup = setupDeadline.Token.Register(() => {
+                browser.Dispose();
+                remote?.Dispose();
+                origin.Stop();
+            });
+            await browser.ConnectAsync(IPAddress.Loopback, new Uri(proxy.Server).Port);
+            using NetworkStream browserStream = browser.GetStream();
+            byte[] connect = Encoding.ASCII.GetBytes($"CONNECT render.invalid:{originPort} HTTP/1.1\r\nHost: render.invalid:{originPort}\r\n\r\n");
+            await browserStream.WriteAsync(connect, 0, connect.Length);
+            Assert.Equal("HTTP/1.1 200 Connection Established\r\n\r\n", await ReadConnectResponseAsync(browserStream));
+            using TcpClient accepted = remote = await origin.AcceptTcpClientAsync();
+            using NetworkStream remoteStream = remote.GetStream();
+            byte[] payload = { 42 };
+            await browserStream.WriteAsync(payload, 0, payload.Length);
+            Assert.Equal(1, await remoteStream.ReadAsync(payload, 0, payload.Length));
+            Assert.Equal(42, payload[0]);
+            setupDeadline.CancelAfter(Timeout.Infinite);
+
+            Task stopped = Task.WhenAll(proxy.DisposeAsync().AsTask(), AssertConnectionClosedAsync(browserStream), AssertConnectionClosedAsync(remoteStream));
+            Assert.Same(stopped, await Task.WhenAny(stopped, Task.Delay(TimeSpan.FromSeconds(2))));
+            await stopped;
+        } finally {
+            origin.Stop();
+        }
+    }
+
     private static async Task<string> ReadConnectResponseAsync(Stream stream) {
         StringBuilder response = new();
         byte[] next = new byte[1];
