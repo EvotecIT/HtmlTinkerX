@@ -10,6 +10,109 @@ namespace HtmlTinkerX.Tests;
 
 public partial class HtmlCrawlerTests {
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task CrawlAsync_ResumeAccountsForInterruptedCanonicalDownload(int resumeConcurrency) {
+        var duplicateStarted = CrawlSignal();
+        var releaseDuplicate = CrawlSignal();
+        int duplicateRequests = 0;
+        int unusedRequests = 0;
+        await using ConcurrentCrawlServer server = new(async (context, token) => {
+            switch (context.Request.Url!.AbsolutePath) {
+                case "/": await RespondAsync(context, "<a href='/one'>One</a><a href='/two'>Two</a>"); break;
+                case "/one":
+                    await AwaitCrawlSignalAsync(duplicateStarted.Task, token);
+                    await RespondAsync(context, "<link rel='canonical' href='/two'><main>Canonical page</main>");
+                    break;
+                case "/two":
+                    if (Interlocked.Increment(ref duplicateRequests) == 1) {
+                        duplicateStarted.TrySetResult(true);
+                        await SendHeldCrawlBodyAsync(context, "<main>Duplicate</main>", releaseDuplicate.Task, token);
+                    } else await RespondAsync(context, "<main>Duplicate</main>");
+                    break;
+                default:
+                    Interlocked.Increment(ref unusedRequests);
+                    await RespondAsync(context, "<main>Pending page</main>");
+                    break;
+            }
+        });
+        string output = Path.Combine(Path.GetTempPath(), "HtmlCrawlerCanonicalResume", Guid.NewGuid().ToString("N"));
+        using CancellationTokenSource cancellation = new();
+        HtmlCrawlOptions options = ConcurrentOptions(3, 2);
+        options.UseCanonicalUrls = true;
+        options.Timeout = 5000;
+        options.OutputPath = output;
+        options.MaxDepth = 2;
+        options.PageHandler = (page, _) => {
+            if (page.Depth == 1) page.Follow("/unused", priority: 10);
+            return Task.CompletedTask;
+        };
+        Task<HtmlCrawlResult> crawling = HtmlCrawler.CrawlAsync(server.Url, options, cancellation.Token);
+        try {
+            using CancellationTokenSource checkpointDeadline = new(5000);
+            while (true) {
+                try {
+                    if ((await HtmlCrawler.LoadResultAsync(output, checkpointDeadline.Token)).Pages.Count == 2) break;
+                } catch (IOException) { }
+                await Task.Delay(10, checkpointDeadline.Token);
+            }
+
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => crawling);
+
+            HtmlCrawlOptions resume = options.Clone();
+            resume.ResumePath = output;
+            resume.MaxConcurrentPageRequests = resumeConcurrency;
+            HtmlCrawlResult resumed = await HtmlCrawler.CrawlAsync(server.Url, resume);
+
+            Assert.Equal(2, Volatile.Read(ref duplicateRequests));
+            Assert.Equal(0, Volatile.Read(ref unusedRequests));
+            Assert.Equal(HtmlCrawlSkipReason.Duplicate, Assert.Single(resumed.SkippedPages).SkipReason);
+            Assert.Contains(resumed.PendingPages, page => page.Url == server.Url + "unused" && page.Priority == 10);
+        } finally {
+            cancellation.Cancel();
+            releaseDuplicate.TrySetResult(true);
+            try { await crawling; } catch (OperationCanceledException) { }
+            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CrawlAsync_ResumeSkipsCanonicalAliasThatWasNeverPrefetched() {
+        int aliasRequests = 0;
+        await using ConcurrentCrawlServer server = new(async (context, token) => {
+            switch (context.Request.Url!.AbsolutePath) {
+                case "/": await RespondAsync(context, "<a href='/one'>One</a><a href='/two'>Two</a><a href='/remaining'>Remaining</a>"); break;
+                case "/one": await RespondAsync(context, "<link rel='canonical' href='/two'><main>Canonical page</main>"); break;
+                case "/two":
+                    Interlocked.Increment(ref aliasRequests);
+                    await RespondAsync(context, "<main>Alias</main>");
+                    break;
+                default: await RespondAsync(context, "<main>Remaining page</main>"); break;
+            }
+        });
+        string output = Path.Combine(Path.GetTempPath(), "HtmlCrawlerUnstartedAlias", Guid.NewGuid().ToString("N"));
+        HtmlCrawlOptions options = ConcurrentOptions(2, 2);
+        options.UseCanonicalUrls = true;
+        options.OutputPath = output;
+        try {
+            HtmlCrawlResult first = await HtmlCrawler.CrawlAsync(server.Url, options);
+            Assert.Contains(first.PendingPages, page => page.Url == server.Url + "two");
+
+            HtmlCrawlOptions resume = options.Clone();
+            resume.ResumePath = output;
+            resume.MaxPages = 3;
+            HtmlCrawlResult resumed = await HtmlCrawler.CrawlAsync(server.Url, resume);
+
+            Assert.Equal(0, Volatile.Read(ref aliasRequests));
+            Assert.Equal(3, resumed.Pages.Count);
+            Assert.EndsWith("/remaining", resumed.Pages[2].Url);
+        } finally {
+            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task CrawlAsync_ConcurrentDownloadsRejectReusableResponseCaches(bool storeResponses) {

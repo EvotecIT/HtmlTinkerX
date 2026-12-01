@@ -6,6 +6,9 @@ namespace HtmlTinkerX;
 /// Represents a queued crawl candidate that has not been fetched yet.
 /// </summary>
 public sealed class HtmlCrawlPendingItem {
+    // Saved only by the snapshot serializer so ordinary pending-page JSON stays unchanged.
+    internal bool WasPrefetched { get; set; }
+
     /// <summary>Candidate URL.</summary>
     public string Url { get; set; } = string.Empty;
 

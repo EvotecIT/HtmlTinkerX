@@ -229,6 +229,7 @@ public static partial class HtmlCrawler {
         List<HtmlCrawlPendingItem> snapshot = new();
         foreach (CrawlRequest item in pending) {
             snapshot.Add(new HtmlCrawlPendingItem {
+                WasPrefetched = item.WasPrefetched,
                 Url = item.Uri.AbsoluteUri,
                 ParentUrl = item.ParentUrl,
                 Depth = item.Depth,

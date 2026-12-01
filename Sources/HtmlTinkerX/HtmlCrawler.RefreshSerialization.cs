@@ -8,7 +8,32 @@ public static partial class HtmlCrawler {
     private static JsonSerializerOptions CreateSnapshotJsonOptions() {
         JsonSerializerOptions options = CreateJsonOptions();
         options.Converters.Add(new CrawlPageSnapshotConverter(new JsonSerializerOptions(options)));
+        options.Converters.Add(new CrawlPendingSnapshotConverter(CreateJsonOptions()));
         return options;
+    }
+
+    private sealed class CrawlPendingSnapshotConverter(JsonSerializerOptions itemOptions) : JsonConverter<HtmlCrawlPendingItem> {
+        public override HtmlCrawlPendingItem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) {
+            using JsonDocument document = JsonDocument.ParseValue(ref reader);
+            HtmlCrawlPendingItem item = JsonSerializer.Deserialize<HtmlCrawlPendingItem>(document.RootElement.GetRawText(), itemOptions)
+                ?? throw new JsonException("Invalid pending crawl record.");
+            if (document.RootElement.TryGetProperty(nameof(HtmlCrawlPendingItem.WasPrefetched), out JsonElement prefetched)) {
+                item.WasPrefetched = prefetched.GetBoolean();
+            }
+            return item;
+        }
+
+        public override void Write(Utf8JsonWriter writer, HtmlCrawlPendingItem item, JsonSerializerOptions options) {
+            if (!item.WasPrefetched) {
+                JsonSerializer.Serialize(writer, item, itemOptions);
+                return;
+            }
+            using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(item, itemOptions));
+            writer.WriteStartObject();
+            foreach (JsonProperty property in document.RootElement.EnumerateObject()) property.WriteTo(writer);
+            writer.WriteBoolean(nameof(HtmlCrawlPendingItem.WasPrefetched), true);
+            writer.WriteEndObject();
+        }
     }
 
     // Keep the cache internal and preserve the ordinary page schema on serializers

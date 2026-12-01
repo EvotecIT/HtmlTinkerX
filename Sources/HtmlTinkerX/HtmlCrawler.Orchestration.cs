@@ -164,7 +164,7 @@ public static partial class HtmlCrawler {
             }
             foreach (HtmlCrawlPendingItem item in result.PendingPages) {
                 if (TryResolveAbsoluteUri(startUri, item.Url, out Uri? pendingUri)) {
-                    EnqueuePage(pendingUri!, item.ParentUrl, item.Depth, pending, queued, resolvedOptions, item.Data, item.Priority, item.Render);
+                    EnqueuePage(pendingUri!, item.ParentUrl, item.Depth, pending, queued, resolvedOptions, item.Data, item.Priority, item.Render, item.WasPrefetched);
                 }
             }
 
@@ -195,7 +195,7 @@ public static partial class HtmlCrawler {
             }
 
             await DiscoverSitemapCandidatesAsync(startUri, client, resolvedOptions, robotsCache, result, pending, queued, visited, cancellationToken).ConfigureAwait(false);
-            if (pending.Any(request => request.Priority != 0)) OrderByPriority(pending, prefetchWindow, resolvedOptions);
+            if (pending.Any(request => request.Priority != 0)) OrderByPriority(pending);
             if (persistSnapshots) {
                 await checkpointWriter!.SaveAsync(result, pending, cancellationToken).ConfigureAwait(false);
             }
@@ -207,7 +207,7 @@ public static partial class HtmlCrawler {
                     int windowSize = Math.Min(resolvedOptions.MaxConcurrentPageRequests, resolvedOptions.MaxPages - fetchedCount);
                     foreach (CrawlRequest candidate in pending.Take(windowSize)) {
                         string key = NormalizeUrl(candidate.Uri, resolvedOptions);
-                        if (visited.Contains(key) || candidate.Render) continue;
+                        if ((visited.Contains(key) && !candidate.WasPrefetched) || candidate.Render) continue;
                         if (resolvedOptions.RespectRobotsTxt) {
                             RobotsDocument? candidateRobots = await ReadRobotsAsync(candidate.Uri).ConfigureAwait(false);
                             if (candidateRobots != null && !IsAllowedByRobots(candidateRobots, candidate.Uri)) continue;
@@ -218,26 +218,14 @@ public static partial class HtmlCrawler {
                 }
                 CrawlRequest next = pending.Dequeue();
                 string normalizedUrl = NormalizeUrl(next.Uri, resolvedOptions);
-                if (!visited.Add(normalizedUrl)) {
-                    if (prefetchWindow != null && prefetchWindow.TryTake(normalizedUrl, out Task<FetchedPageData>? duplicateDownload)) {
-                        fetchedCount++;
-                        HtmlCrawlPage duplicate = (await duplicateDownload!.ConfigureAwait(false)).Page;
-                        ApplyRunMetadata(duplicate, result);
-                        if (duplicate.Status == HtmlCrawlPageStatus.Failed) {
-                            result.Pages.Add(duplicate);
-                        } else {
-                            duplicate.Status = HtmlCrawlPageStatus.Skipped;
-                            duplicate.SkipReason = HtmlCrawlSkipReason.Duplicate;
-                            duplicate.Error = "The URL was visited while its download was in progress.";
-                            duplicate.HttpCache = null;
-                            result.SkippedPages.Add(duplicate);
-                        }
-                        if (persistSnapshots) await checkpointWriter!.SaveAsync(result, pending, cancellationToken).ConfigureAwait(false);
-                    }
-                    continue;
+                bool alreadyVisited = !visited.Add(normalizedUrl);
+                Task<FetchedPageData>? duplicateDownload = null;
+                if (alreadyVisited) {
+                    prefetchWindow?.TryTake(normalizedUrl, out duplicateDownload);
+                    if (duplicateDownload == null && !next.WasPrefetched) continue;
                 }
 
-                if (resolvedOptions.RespectRobotsTxt) {
+                if (duplicateDownload == null && resolvedOptions.RespectRobotsTxt) {
                     RobotsDocument? robots = await ReadRobotsAsync(next.Uri).ConfigureAwait(false);
                     if (robots != null && !IsAllowedByRobots(robots, next.Uri)) {
                         result.SkippedPages.Add(CreateSkippedPage(next, HtmlCrawlSkipReason.DisallowedByRobots));
@@ -253,6 +241,29 @@ public static partial class HtmlCrawler {
                     previousDelay = await GetEffectiveDelayAsync(next.Uri, client, resolvedOptions, robotsCache, cancellationToken).ConfigureAwait(false);
                 }
                 fetchedCount++;
+                if (alreadyVisited) {
+                    if (duplicateDownload == null) {
+                        // Resume can consume an interrupted static download without a prefetch window.
+                        refreshPages.TryGetValue(next.Uri.AbsoluteUri, out HtmlCrawlPage? cachedPage);
+                        duplicateDownload = FetchHttpPageAsync(client, next, resolvedOptions, structuredSchema, cancellationToken, cachedPage, deferExtraction: true);
+                    }
+                    HtmlCrawlPage duplicate = (await duplicateDownload.ConfigureAwait(false)).Page;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    resolvedOptions.PageResponseBudget?.ThrowIfExceeded();
+                    ApplyRunMetadata(duplicate, result);
+                    if (duplicate.Status == HtmlCrawlPageStatus.Failed) {
+                        result.Pages.Add(duplicate);
+                    } else {
+                        duplicate.Status = HtmlCrawlPageStatus.Skipped;
+                        duplicate.SkipReason = HtmlCrawlSkipReason.Duplicate;
+                        duplicate.Error = "The URL was visited while its download was in progress.";
+                        duplicate.HttpCache = null;
+                        result.SkippedPages.Add(duplicate);
+                    }
+                    if (persistSnapshots) await checkpointWriter!.SaveAsync(result, pending, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
                 HtmlCrawlPage page;
                 FetchedPageData fetchedPage;
                 if (resolvedOptions.Render || next.Render) {
@@ -355,7 +366,7 @@ public static partial class HtmlCrawler {
                             QueueCandidate(link, page.Url, next.Depth + 1, startUri, resolvedOptions, pending, queued, visited, result);
                         }
                     }
-                    if (pending.Any(request => request.Priority != 0)) OrderByPriority(pending, prefetchWindow, resolvedOptions);
+                    if (pending.Any(request => request.Priority != 0)) OrderByPriority(pending);
                 }
                 if (resolvedOptions.PageObserver != null) {
                     await resolvedOptions.PageObserver.ObserveAsync(page, cancellationToken).ConfigureAwait(false);
@@ -623,7 +634,8 @@ public static partial class HtmlCrawler {
         HtmlCrawlOptions options,
         Dictionary<string, string>? data = null,
         int priority = 0,
-        bool render = false) {
+        bool render = false,
+        bool wasPrefetched = false) {
         string normalized = NormalizeUrl(uri, options);
         pending.Enqueue(new CrawlRequest {
             Uri = uri,
@@ -631,7 +643,8 @@ public static partial class HtmlCrawler {
             Depth = depth,
             Data = data,
             Priority = priority,
-            Render = render
+            Render = render,
+            WasPrefetched = wasPrefetched
         });
         queued.Add(normalized);
     }
@@ -658,11 +671,11 @@ public static partial class HtmlCrawler {
 
     private const string RenderedFollowUpConcurrencyError = "Rendered follow-up requests require MaxConcurrentPageRequests to be one.";
 
-    private static void OrderByPriority(Queue<CrawlRequest> pending, CrawlPrefetchWindow? prefetchWindow, HtmlCrawlOptions options) {
-        // Downloads already in the prefetch window stay first so the page budget counts them before anything they would overtake.
+    private static void OrderByPriority(Queue<CrawlRequest> pending) {
+        // Prefetched downloads keep their page-budget slots ahead of new follow-ups, including after resume.
         // OrderByDescending is stable, so equal priorities keep their queue order.
         CrawlRequest[] ordered = pending
-            .OrderByDescending(request => prefetchWindow?.Contains(NormalizeUrl(request.Uri, options)) == true)
+            .OrderByDescending(request => request.WasPrefetched)
             .ThenByDescending(request => request.Priority)
             .ToArray();
         pending.Clear();
