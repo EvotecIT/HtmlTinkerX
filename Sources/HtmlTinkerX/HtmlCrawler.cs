@@ -105,6 +105,7 @@ public static partial class HtmlCrawler {
     }
 
     private sealed class CrawlRequest {
+        public bool WasPrefetched { get; set; }
         public Uri Uri { get; set; } = null!;
         public string? ParentUrl { get; set; }
         public int Depth { get; set; }

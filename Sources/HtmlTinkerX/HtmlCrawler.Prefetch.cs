@@ -14,14 +14,13 @@ public static partial class HtmlCrawler {
         private readonly Dictionary<string, Task<FetchedPageData>> _downloads = new(StringComparer.Ordinal);
         internal int Count => _downloads.Count;
 
-        internal bool Contains(string key) => _downloads.ContainsKey(key);
-
         internal void Add(string key, CrawlRequest request, HttpClient client, HtmlCrawlOptions options,
             IReadOnlyDictionary<string, HtmlCrawlJsonSchemaField> schema, HtmlCrawlPage? cached) {
             HtmlCrawlOptions downloadOptions = options.Clone();
             downloadOptions.CrawlOrigin = options.CrawlOrigin;
             downloadOptions.PageResponseBudget = options.PageResponseBudget;
             _downloads.Add(key, DownloadAsync());
+            request.WasPrefetched = true;
             async Task<FetchedPageData> DownloadAsync() {
                 try {
                     return await FetchHttpPageAsync(client, request, downloadOptions, schema, _stop.Token, cached, deferExtraction: true).ConfigureAwait(false);
