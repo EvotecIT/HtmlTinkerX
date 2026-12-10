@@ -62,7 +62,7 @@
         </PackageReference>
         <PackageReference Include="System.Threading.Channels" Version="11.0.0" />
         <!-- Align the existing Desktop JSON and memory dependencies with other current PowerShell modules. -->
-        <PackageReference Include="System.Text.Json" Version="11.0.0" />
+        <PackageReference Include="System.Text.Json" Version="11.0.1" />
     </ItemGroup>
 
     <ItemGroup>
