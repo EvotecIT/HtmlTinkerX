@@ -187,7 +187,7 @@ public static partial class HtmlBrowser {
                 composition.DrawText(10, 10, Math.Max(1, composition.Width - 20), overlayText, 20, ChartColors.Red);
             }
             byte[] processed = options.Format == ImageFormat.Gif
-                ? composition.ToImage().ToGif()
+                ? composition.ToRgbaImage().ToGif()
                 : composition.ToRasterImage(ToRasterImageFormat(options.Format), GetRasterImageOptions(options.Quality));
             File.WriteAllBytes(fullPath, processed);
         } else {
