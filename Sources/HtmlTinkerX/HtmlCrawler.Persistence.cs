@@ -50,12 +50,7 @@ public static partial class HtmlCrawler {
             throw new FileNotFoundException($"Crawl manifest not found: {manifestPath}", manifestPath);
         }
 
-        string json;
-#if NETSTANDARD2_0 || NETFRAMEWORK
-        json = await Task.Run(() => File.ReadAllText(manifestPath), cancellationToken).ConfigureAwait(false);
-#else
-        json = await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false);
-#endif
+        string json = await ReadCheckpointTextAsync(manifestPath, cancellationToken).ConfigureAwait(false);
 
         CrawlCheckpoint? checkpoint = ParseCheckpoint(json);
         if (checkpoint != null) return await LoadCheckpointAsync(checkpoint, manifestPath, cancellationToken, retainPageContent).ConfigureAwait(false);
