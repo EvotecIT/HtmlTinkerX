@@ -143,10 +143,16 @@ public static partial class HtmlCrawler {
         JsonSerializer.Deserialize<T>(await ReadCheckpointTextAsync(RecordPath(directory, kind, index), token).ConfigureAwait(false), CreateSnapshotJsonOptions())
         ?? throw new InvalidOperationException("Invalid crawl checkpoint record.");
     private static async Task<string> ReadCheckpointTextAsync(string path, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        // A reader keeps its snapshot open while the writer atomically replaces the path.
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, useAsync: true);
+        using StreamReader reader = new(stream);
 #if NETFRAMEWORK || NETSTANDARD2_0
-        return await Task.Run(() => File.ReadAllText(path), token).ConfigureAwait(false);
+        string text = await reader.ReadToEndAsync().ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return text;
 #else
-        return await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+        return await reader.ReadToEndAsync(token).ConfigureAwait(false);
 #endif
     }
 
