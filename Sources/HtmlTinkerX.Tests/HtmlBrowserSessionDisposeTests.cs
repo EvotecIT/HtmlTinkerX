@@ -11,9 +11,12 @@ namespace HtmlTinkerX.Tests;
 
 public class HtmlBrowserSessionDisposeTests {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PersistentRecordingSavesVideoWhenClosingTheLastPageDisposesItsArtifact(bool closePageOnDispose) {
+    [InlineData(false, null, false)]
+    [InlineData(true, null, false)]
+    [InlineData(false, "BrowserContext.CloseAsync: Target page, context or browser has been closed", false)]
+    [InlineData(false, "BrowserContext.CloseAsync: Target page, context or browser has been closed\r\nBrowser logs:\r\nFirefox exited", false)]
+    [InlineData(false, "Context close failed.", true)]
+    public async Task PersistentRecordingSavesVideoWhenClosingTheLastPageDisposesItsArtifact(bool closePageOnDispose, string? contextCloseError, bool closeShouldFail) {
         string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "htmltinkerx-video-last-page-" + Guid.NewGuid().ToString("N"));
         string output = System.IO.Path.Combine(directory, "recording.webm");
         System.IO.Directory.CreateDirectory(directory);
@@ -37,7 +40,10 @@ public class HtmlBrowserSessionDisposeTests {
         });
         video.Setup(value => value.PathAsync()).ReturnsAsync(output);
         var context = new Mock<IBrowserContext>();
-        context.Setup(value => value.CloseAsync(It.IsAny<BrowserContextCloseOptions>())).Returns(Task.CompletedTask);
+        context.Setup(value => value.CloseAsync(It.IsAny<BrowserContextCloseOptions>())).Returns(() =>
+            contextCloseError != null && pageClosed
+                ? Task.FromException(new PlaywrightException(contextCloseError))
+                : Task.CompletedTask);
         var playwright = new Mock<IPlaywright>();
         var session = new HtmlBrowserSession(playwright.Object, null, context.Object, page.Object, video.Object, output,
             userDataDirectory: System.IO.Path.Combine(directory, "profile"), closeBrowserOnDispose: false,
@@ -45,7 +51,12 @@ public class HtmlBrowserSessionDisposeTests {
         try {
             Task dispose = session.DisposeAsync().AsTask();
             Assert.Same(dispose, await Task.WhenAny(dispose, Task.Delay(5000)));
-            await dispose;
+            if (closeShouldFail) {
+                var error = await Assert.ThrowsAsync<PlaywrightException>(() => dispose);
+                Assert.Equal(contextCloseError, error.Message);
+            } else {
+                await dispose;
+            }
             Assert.Equal("finalized recording", System.IO.File.ReadAllText(output));
             context.Verify(value => value.CloseAsync(It.IsAny<BrowserContextCloseOptions>()), Times.Once);
             playwright.Verify(value => value.Dispose(), Times.Once);

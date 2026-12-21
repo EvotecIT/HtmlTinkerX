@@ -392,6 +392,11 @@ public sealed class HtmlBrowserSession : IAsyncDisposable {
             try {
                 await Context.CloseAsync().ConfigureAwait(false);
                 _contextClosed = true;
+            } catch (PlaywrightException ex) when (saveBeforeContext && _pageClosed && _videoSaved &&
+                ex.Message.Split('\n')[0].TrimEnd('\r') is "Target page, context or browser has been closed" or
+                    "BrowserContext.CloseAsync: Target page, context or browser has been closed") {
+                // Firefox can close the persistent context with its last page. The recording is already saved.
+                _contextClosed = true;
             } catch (Exception ex) {
                 errors.Add(ex);
             }
