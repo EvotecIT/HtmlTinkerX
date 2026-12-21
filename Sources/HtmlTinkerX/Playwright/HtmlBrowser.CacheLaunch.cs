@@ -58,6 +58,7 @@ public static partial class HtmlBrowser {
 
     internal static bool IsCacheLaunchFailure(string message) =>
         string.Equals(message, "Process exited", StringComparison.Ordinal) ||
+        message.EndsWith(": Process exited", StringComparison.Ordinal) ||
         message.IndexOf("Invalid file descriptor to ICU data", StringComparison.OrdinalIgnoreCase) >= 0 ||
         message.IndexOf("exitCode=255", StringComparison.OrdinalIgnoreCase) >= 0 ||
         message.IndexOf("exit code 255", StringComparison.OrdinalIgnoreCase) >= 0 ||
