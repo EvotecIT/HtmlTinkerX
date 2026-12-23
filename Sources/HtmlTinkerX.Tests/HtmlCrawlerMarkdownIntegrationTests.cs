@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using System.Text;
 using System.Threading.Tasks;
+using OfficeIMO;
 using OfficeIMO.Markdown;
 using OfficeIMO.Markdown.Html;
 using Xunit;
@@ -453,7 +454,7 @@ public partial class HtmlCrawlerMarkdownTests {
     private static void AssertRenderedHtmlSnapshot(string fixtureFileName, string snapshotFileName) {
         string html = ReadFixture(fixtureFileName);
         using MarkdownDocument document = HtmlMarkdownConverterAdapter.ConvertToMarkdownDocument(html, "https://example.com/world/live/storm-update.html");
-        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { Kind = MarkdownHtmlKind.Fragment, Style = MarkdownHtmlStyle.Plain, CssDelivery = MarkdownCssDelivery.None, BodyClass = null });
+        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { DocumentOutput = { Shell = OfficeHtmlShell.Fragment, DefaultStyles = OfficeHtmlStyleDelivery.None }, Style = OfficeHtmlStyle.Plain, ArticleClass = null });
         AssertHtmlSnapshot(snapshotFileName, renderedHtml);
     }
 

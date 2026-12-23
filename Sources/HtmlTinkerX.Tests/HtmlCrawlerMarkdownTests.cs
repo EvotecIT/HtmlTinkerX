@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using System.Text;
 using System.Threading.Tasks;
+using OfficeIMO;
 using OfficeIMO.Markdown;
 using OfficeIMO.Markdown.Html;
 using Xunit;
@@ -498,7 +499,7 @@ public partial class HtmlCrawlerMarkdownTests {
 
         var image = Assert.IsType<ImageBlock>(Assert.Single(document.Blocks));
         Assert.Equal("https://example.com/img/hero.webp", image.Path);
-        Assert.Equal("Hero", image.Alt);
+        Assert.Equal("Hero", image.AltText);
         Assert.Equal("Hero image", image.Caption);
     }
 
@@ -519,15 +520,15 @@ public partial class HtmlCrawlerMarkdownTests {
 
         var image = Assert.IsType<ImageBlock>(Assert.Single(document.Blocks));
         Assert.Equal("https://example.com/img/hero.png", image.Path);
-        Assert.Equal("Hero", image.Alt);
+        Assert.Equal("Hero", image.AltText);
         Assert.Equal("View hero", image.Title);
-        Assert.Equal("https://example.com/docs/hero", image.LinkUrl);
+        Assert.Equal("https://example.com/docs/hero", image.Hyperlink);
         Assert.Equal("Hero page", image.LinkTitle);
         Assert.Equal("_blank", image.LinkTarget);
         Assert.Equal("nofollow sponsored", image.LinkRel);
         Assert.Equal("Hero image", image.Caption);
 
-        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { Kind = MarkdownHtmlKind.Fragment, Style = MarkdownHtmlStyle.Plain, CssDelivery = MarkdownCssDelivery.None, BodyClass = null });
+        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { DocumentOutput = { Shell = OfficeHtmlShell.Fragment, DefaultStyles = OfficeHtmlStyleDelivery.None }, Style = OfficeHtmlStyle.Plain, ArticleClass = null });
         Assert.Contains("<a href=\"https://example.com/docs/hero\" title=\"Hero page\" target=\"_blank\" rel=\"", renderedHtml, StringComparison.Ordinal);
         Assert.Contains("nofollow", renderedHtml, StringComparison.Ordinal);
         Assert.Contains("sponsored", renderedHtml, StringComparison.Ordinal);
@@ -553,7 +554,7 @@ public partial class HtmlCrawlerMarkdownTests {
         Assert.Equal("_blank", link.LinkTarget);
         Assert.Equal("nofollow sponsored", link.LinkRel);
 
-        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { Kind = MarkdownHtmlKind.Fragment, Style = MarkdownHtmlStyle.Plain, CssDelivery = MarkdownCssDelivery.None, BodyClass = null });
+        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { DocumentOutput = { Shell = OfficeHtmlShell.Fragment, DefaultStyles = OfficeHtmlStyleDelivery.None }, Style = OfficeHtmlStyle.Plain, ArticleClass = null });
         Assert.Contains("<a href=\"https://example.com/docs/hero\" title=\"Hero docs\" target=\"_blank\" rel=\"", renderedHtml, StringComparison.Ordinal);
         Assert.Contains("nofollow", renderedHtml, StringComparison.Ordinal);
         Assert.Contains("sponsored", renderedHtml, StringComparison.Ordinal);
@@ -590,7 +591,7 @@ public partial class HtmlCrawlerMarkdownTests {
                     });
             });
 
-        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { Kind = MarkdownHtmlKind.Fragment, Style = MarkdownHtmlStyle.Plain, CssDelivery = MarkdownCssDelivery.None, BodyClass = null });
+        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { DocumentOutput = { Shell = OfficeHtmlShell.Fragment, DefaultStyles = OfficeHtmlStyleDelivery.None }, Style = OfficeHtmlStyle.Plain, ArticleClass = null });
         Assert.Contains("<picture>", renderedHtml, StringComparison.Ordinal);
         Assert.Contains("storm-fallback.jpg", renderedHtml, StringComparison.Ordinal);
     }
@@ -624,7 +625,7 @@ public partial class HtmlCrawlerMarkdownTests {
                     });
             });
 
-        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { Kind = MarkdownHtmlKind.Fragment, Style = MarkdownHtmlStyle.Plain, CssDelivery = MarkdownCssDelivery.None, BodyClass = null });
+        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { DocumentOutput = { Shell = OfficeHtmlShell.Fragment, DefaultStyles = OfficeHtmlStyleDelivery.None }, Style = OfficeHtmlStyle.Plain, ArticleClass = null });
         Assert.Contains("https://cdn.example.net/images/storm-wide.avif", renderedHtml, StringComparison.Ordinal);
         Assert.Contains("storm-fallback.jpg", renderedHtml, StringComparison.Ordinal);
         Assert.DoesNotContain("data:image/gif", renderedHtml, StringComparison.Ordinal);
@@ -659,7 +660,7 @@ public partial class HtmlCrawlerMarkdownTests {
                     });
             });
 
-        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { Kind = MarkdownHtmlKind.Fragment, Style = MarkdownHtmlStyle.Plain, CssDelivery = MarkdownCssDelivery.None, BodyClass = null });
+        string renderedHtml = document.ToHtml(new MarkdownHtmlExportOptions { DocumentOutput = { Shell = OfficeHtmlShell.Fragment, DefaultStyles = OfficeHtmlStyleDelivery.None }, Style = OfficeHtmlStyle.Plain, ArticleClass = null });
         Assert.Contains("<source srcset=\"https://example.com/news/2026/media/storm-wide.webp?fit=cover&amp;crop=10,20,300,400 640w, https://example.com/news/2026/media/storm-wide.webp?fit=cover&amp;crop=20,40,600,800 1280w\" media=\"(min-width: 960px)\" type=\"image/webp\" sizes=\"(min-width: 960px) 90vw, 100vw\" />", renderedHtml, StringComparison.Ordinal);
         Assert.Contains("<source srcset=\"https://example.com/news/2026/media/storm-mobile.webp?fit=cover&amp;crop=5,10,200,250 320w, https://example.com/news/2026/media/storm-mobile.webp?fit=cover&amp;crop=10,20,400,500 640w\" media=\"(max-width: 959px)\" type=\"image/webp\" sizes=\"100vw\" />", renderedHtml, StringComparison.Ordinal);
         Assert.DoesNotContain("%20", renderedHtml, StringComparison.Ordinal);
@@ -696,7 +697,7 @@ public partial class HtmlCrawlerMarkdownTests {
 
         var image = Assert.IsType<ImageBlock>(document.Blocks[1]);
         Assert.Equal("https://example.com/static/docs/img/hero.png", image.Path);
-        Assert.Equal("Hero", image.Alt);
+        Assert.Equal("Hero", image.AltText);
     }
 
     [Fact]

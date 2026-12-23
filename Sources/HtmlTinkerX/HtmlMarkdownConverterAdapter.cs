@@ -47,7 +47,7 @@ internal static class HtmlMarkdownConverterAdapter {
         if (document == null) throw new ArgumentNullException(nameof(document));
         var options = CreateOptions(pageUrl, imageMode, listingCardMetadataMode, markdownProfile);
         using MarkdownDocument markdown = document.ToMarkdown(options);
-        return markdown.ToMarkdown(options.MarkdownWriteOptions);
+        return markdown.ToMarkdown(options.Output);
     }
 
     internal static HtmlMarkdownExportOptions CreateOptions(
@@ -58,10 +58,7 @@ internal static class HtmlMarkdownConverterAdapter {
         var options = markdownProfile == HtmlMarkdownProfile.OfficeIMO
             ? HtmlMarkdownExportOptions.CreateOfficeIMOProfile()
             : HtmlMarkdownExportOptions.CreatePortableProfile();
-        options.MarkdownWriteOptions ??= markdownProfile == HtmlMarkdownProfile.OfficeIMO
-            ? MarkdownSaveOptions.CreateOfficeIMOProfile()
-            : MarkdownSaveOptions.CreatePortableProfile();
-        options.MarkdownWriteOptions.ImageRenderingMode = imageMode;
+        options.Output.ImageRenderingMode = imageMode;
         options.ListingCardMetadataMode = listingCardMetadataMode;
         if (!string.IsNullOrWhiteSpace(pageUrl) && Uri.TryCreate(pageUrl, UriKind.Absolute, out var baseUri)) {
             options.BaseUri = baseUri;
@@ -71,7 +68,7 @@ internal static class HtmlMarkdownConverterAdapter {
     }
 
     private static HtmlConversionDocument CreateDocument(string html, Uri? baseUri) {
-        HtmlConversionDocumentOptions options = HtmlConversionDocumentOptions.UntrustedDefaults;
+        HtmlLoadOptions options = HtmlLoadOptions.UntrustedDefaults;
         options.BaseUri = baseUri;
         options.IncludeNormalizedHtml = false;
         return HtmlConversionDocument.Parse(html, options);
