@@ -26,8 +26,8 @@ public static class HtmlPageReader {
             throw new ArgumentOutOfRangeException("CollectionLimit", "Collection limit must be between 1 and 100.");
         }
 
-        HtmlConversionDocumentOptions conversionOptions =
-            (effective.ConversionOptions ?? HtmlConversionDocumentOptions.UntrustedDefaults).Clone();
+        HtmlLoadOptions conversionOptions =
+            (effective.ConversionOptions ?? HtmlLoadOptions.UntrustedDefaults).Clone();
         conversionOptions.BaseUri ??= effective.BaseUri ?? effective.FinalUri ?? effective.SourceUri;
         if (effective.ConversionOptions == null) conversionOptions.IncludeNormalizedHtml = false;
         HtmlConversionDocument content = HtmlConversionDocument.Parse(html, conversionOptions);

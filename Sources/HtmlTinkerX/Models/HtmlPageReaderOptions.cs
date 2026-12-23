@@ -40,5 +40,5 @@ public sealed class HtmlPageReaderOptions {
     public bool IncludeWebData { get; set; } = true;
 
     /// <summary>Optional OfficeIMO.Html parsing and trust-policy options.</summary>
-    public OfficeIMO.Html.HtmlConversionDocumentOptions? ConversionOptions { get; set; }
+    public OfficeIMO.Html.HtmlLoadOptions? ConversionOptions { get; set; }
 }
