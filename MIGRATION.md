@@ -1,4 +1,4 @@
-# Migrating to the OfficeIMO 4 version
+# Migrating to HtmlTinkerX 4.0
 
 HtmlTinkerX now uses OfficeIMO 4. Projects that also reference OfficeIMO packages need to move them to 4.0.1 or later at the same time; OfficeIMO 3 and 4 can't be loaded together.
 
