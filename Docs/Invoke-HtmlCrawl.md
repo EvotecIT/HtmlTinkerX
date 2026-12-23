@@ -880,7 +880,7 @@ Controls how images are emitted when selected HTML is converted to markdown. Use
 Type: MarkdownImageRenderingMode
 Parameter Sets: __AllParameterSets
 Aliases: None
-Possible values: RichMarkdown, PortableMarkdown, Html
+Possible values: RichMarkdown, PortableMarkdown, Html, HtmlWhenSized
 
 Required: False
 Position: named

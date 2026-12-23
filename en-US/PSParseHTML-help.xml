@@ -51,6 +51,28 @@
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>WhatIf</maml:name>
+          <maml:description>
+            <maml:para>Shows what would happen if the command runs.</maml:para>
+          </maml:description>
+          <dev:type>
+            <maml:name>SwitchParameter</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Confirm</maml:name>
+          <maml:description>
+            <maml:para>Prompts for confirmation before running the command.</maml:para>
+          </maml:description>
+          <dev:type>
+            <maml:name>SwitchParameter</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
       </command:syntaxItem>
     </command:syntax>
     <command:parameters>
@@ -1450,6 +1472,7 @@ When downloading, optional -Proxy and -ProxyCredential can be used.</maml:para>
             <command:parameterValue required="false" variableLength="false">RichMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">PortableMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">Html</command:parameterValue>
+            <command:parameterValue required="false" variableLength="false">HtmlWhenSized</command:parameterValue>
           </command:parameterValueGroup>
           <dev:type>
             <maml:name>MarkdownImageRenderingMode</maml:name>
@@ -1550,6 +1573,7 @@ When downloading, optional -Proxy and -ProxyCredential can be used.</maml:para>
             <command:parameterValue required="false" variableLength="false">RichMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">PortableMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">Html</command:parameterValue>
+            <command:parameterValue required="false" variableLength="false">HtmlWhenSized</command:parameterValue>
           </command:parameterValueGroup>
           <dev:type>
             <maml:name>MarkdownImageRenderingMode</maml:name>
@@ -1686,6 +1710,7 @@ When downloading, optional -Proxy and -ProxyCredential can be used.</maml:para>
             <command:parameterValue required="false" variableLength="false">RichMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">PortableMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">Html</command:parameterValue>
+            <command:parameterValue required="false" variableLength="false">HtmlWhenSized</command:parameterValue>
           </command:parameterValueGroup>
           <dev:type>
             <maml:name>MarkdownImageRenderingMode</maml:name>
@@ -1894,6 +1919,7 @@ When downloading, optional -Proxy and -ProxyCredential can be used.</maml:para>
           <command:parameterValue required="false" variableLength="false">RichMarkdown</command:parameterValue>
           <command:parameterValue required="false" variableLength="false">PortableMarkdown</command:parameterValue>
           <command:parameterValue required="false" variableLength="false">Html</command:parameterValue>
+          <command:parameterValue required="false" variableLength="false">HtmlWhenSized</command:parameterValue>
         </command:parameterValueGroup>
         <dev:type>
           <maml:name>MarkdownImageRenderingMode</maml:name>
@@ -29114,7 +29140,7 @@ $handoff = Get-HtmlBrowserSsoHandoff -Session $session -Wait -Timeout 60000&#xD;
 $handoff | Select-Object Kind, Action, FormData, SuggestedCommand, Warnings&#xD;
 $analysis = Get-HtmlBrowserSsoHandoff -Session $session -Analyze&#xD;
 $analysis | Select-Object Kind, Action, FieldNames, SamlResponse, JsonWebTokens, Warnings&#xD;
-
+&#xD;
 # Only reveal assertion values when you intentionally need to replay the handoff.&#xD;
 $handoff = Get-HtmlBrowserSsoHandoff -Session $session -IncludeSensitiveValues&#xD;
 $webSession = ConvertTo-HtmlWebRequestSession -Session $session&#xD;
@@ -37155,6 +37181,7 @@ Wait-HtmlBrowserContent -Session $session -Text 'Products' -Selector 'main'</dev
             <command:parameterValue required="false" variableLength="false">RichMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">PortableMarkdown</command:parameterValue>
             <command:parameterValue required="false" variableLength="false">Html</command:parameterValue>
+            <command:parameterValue required="false" variableLength="false">HtmlWhenSized</command:parameterValue>
           </command:parameterValueGroup>
           <dev:type>
             <maml:name>MarkdownImageRenderingMode</maml:name>
@@ -38360,6 +38387,7 @@ Pipeline output does not acknowledge completion of downstream processing. Export
           <command:parameterValue required="false" variableLength="false">RichMarkdown</command:parameterValue>
           <command:parameterValue required="false" variableLength="false">PortableMarkdown</command:parameterValue>
           <command:parameterValue required="false" variableLength="false">Html</command:parameterValue>
+          <command:parameterValue required="false" variableLength="false">HtmlWhenSized</command:parameterValue>
         </command:parameterValueGroup>
         <dev:type>
           <maml:name>MarkdownImageRenderingMode</maml:name>
@@ -57226,15 +57254,15 @@ Elements without own text or without the attribute are skipped.</maml:para>
       <command:example>
         <maml:title>Read a JavaScript assignment value from an HTML document</maml:title>
         <dev:code>$html = @'&#xD;
-
+&#xD;
 window.$Config = {&#xD;
     auth: {&#xD;
         sCtx: "expected-context"&#xD;
     }&#xD;
 };&#xD;
-
+&#xD;
 '@&#xD;
-
+&#xD;
 Select-HtmlJavaScriptVariable -Content $html -Name '$Config' -PropertyPath auth.sCtx</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
@@ -57243,14 +57271,14 @@ Select-HtmlJavaScriptVariable -Content $html -Name '$Config' -PropertyPath auth.
       <command:example>
         <maml:title>Read module scripts with ECMAScript module grammar</maml:title>
         <dev:code>$html = @'&#xD;
-
+&#xD;
 import value from "./settings.js";&#xD;
 window.$Config = { sCtx: "from-module" };&#xD;
-
+&#xD;
 window.$Config = { sCtx: "from-script" };&#xD;
-
+&#xD;
 '@&#xD;
-
+&#xD;
 Select-HtmlJavaScriptVariable -Content $html -Name '$Config' -PropertyPath sCtx |&#xD;
     Select-Object -First 1</dev:code>
         <dev:remarks>
@@ -57263,9 +57291,9 @@ Select-HtmlJavaScriptVariable -Content $html -Name '$Config' -PropertyPath sCtx 
 {"name":"schema"}&#xD;
 $Config = { sCtx: "first" };&#xD;
 $Config = { sCtx: "second" };&#xD;
-
+&#xD;
 '@&#xD;
-
+&#xD;
 Select-HtmlJavaScriptVariable -Content $html -Name '$Config' -PropertyPath sCtx</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
@@ -57274,13 +57302,13 @@ Select-HtmlJavaScriptVariable -Content $html -Name '$Config' -PropertyPath sCtx<
       <command:example>
         <maml:title>Return every matching HTML assignment so callers can choose first or last</maml:title>
         <dev:code>$html = @'&#xD;
-
+&#xD;
 $Config = { sCtx: "first" };&#xD;
-
+&#xD;
 $Config = { sCtx: "second" };&#xD;
-
+&#xD;
 '@&#xD;
-
+&#xD;
 $values = Select-HtmlJavaScriptVariable -Content $html -Name '$Config' -PropertyPath sCtx&#xD;
 $values | Select-Object -First 1&#xD;
 $values | Select-Object -Last 1</dev:code>
@@ -59569,7 +59597,7 @@ const settings = {&#xD;
     enabled: true&#xD;
 };&#xD;
 '@&#xD;
-
+&#xD;
 Select-JavaScriptAstNode -Source $script -Type Script,ObjectExpression -IncludeRoot</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
@@ -59583,7 +59611,7 @@ export const settings = {&#xD;
     enabled: true&#xD;
 };&#xD;
 '@&#xD;
-
+&#xD;
 Select-JavaScriptAstNode -Source $module -Module -Type ImportDeclaration,ExportNamedDeclaration</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
@@ -59907,7 +59935,7 @@ $Config = {&#xD;
     "sCtx": "expected-context"&#xD;
 }&#xD;
 '@&#xD;
-
+&#xD;
 Select-JavaScriptVariable -Source $script -Name '$Config' -PropertyPath sCtx</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
@@ -59919,7 +59947,7 @@ Select-JavaScriptVariable -Source $script -Name '$Config' -PropertyPath sCtx</de
 $Config = { sCtx: "first" };&#xD;
 $Config = { sCtx: "second" };&#xD;
 '@&#xD;
-
+&#xD;
 Select-JavaScriptVariable -Source $script -Name '$Config' -PropertyPath sCtx |&#xD;
     Select-Object -Last 1</dev:code>
         <dev:remarks>
@@ -59937,7 +59965,7 @@ window.$Config = {&#xD;
     }&#xD;
 }&#xD;
 '@&#xD;
-
+&#xD;
 Select-JavaScriptVariable -Source $script -Name '$Config' -PropertyPath auth.urls.logout</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
@@ -59949,7 +59977,7 @@ Select-JavaScriptVariable -Source $script -Name '$Config' -PropertyPath auth.url
 $Config += suffix;&#xD;
 $Config = { sCtx: "final" };&#xD;
 '@&#xD;
-
+&#xD;
 Select-JavaScriptVariable -Source $script -Name '$Config' -PropertyPath sCtx</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
@@ -59965,10 +59993,10 @@ const cfg = {&#xD;
     items: ["first", ...extra, "last"],&#xD;
     safe: "after"&#xD;
 };&#xD;
-
+&#xD;
 const enabled = !window.disabled;&#xD;
 '@&#xD;
-
+&#xD;
 Select-JavaScriptVariable -Source $script -Name cfg -PropertyPath key,token,items.0,items.2,safe&#xD;
 Select-JavaScriptVariable -Source $script -Name enabled</dev:code>
         <dev:remarks>
