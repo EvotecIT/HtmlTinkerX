@@ -29,4 +29,6 @@ public sealed class HtmlDomSelectorFieldCandidate {
 
     /// <summary>Field quality score used for ranking.</summary>
     public int Score { get; set; }
+
+    internal HtmlDomSelectorFieldCandidate Clone() => (HtmlDomSelectorFieldCandidate)MemberwiseClone();
 }
