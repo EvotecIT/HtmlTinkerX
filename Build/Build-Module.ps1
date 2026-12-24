@@ -35,6 +35,8 @@ Build-Module -ModuleName 'PSParseHTML' -RunMode $RunMode {
         Tags                 = @('HTML', 'WWW', 'JavaScript', 'CSS', 'Windows', 'MacOS', 'Linux')
         # A URL to the main website for this project.
         ProjectUri           = 'https://github.com/EvotecIT/HtmlTinkerX'
+        # Console views; objects keep every property.
+        FormatsToProcess     = @('PSParseHTML.Format.ps1xml')
         # License terms for HtmlTinkerX and PSParseHTML.
         LicenseUri           = 'https://github.com/EvotecIT/HtmlTinkerX/blob/v2-speedygonzales/LICENSE'
         # A URL to an icon representing this module.

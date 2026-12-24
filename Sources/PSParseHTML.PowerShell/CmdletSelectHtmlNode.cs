@@ -24,6 +24,7 @@ public sealed class CmdletSelectHtmlNode : AsyncPSCmdlet {
 
     /// <summary>HtmlAgilityPack node, document, or raw HTML content to search.</summary>
     [Parameter(Mandatory = true, ValueFromPipeline = true, Position = 0)]
+    [Alias("Content")]
     public object InputObject { get; set; } = null!;
 
     /// <summary>XPath expression passed to HtmlNode.SelectNodes or HtmlNode.SelectSingleNode.</summary>
