@@ -41,17 +41,21 @@ public static partial class HtmlDomExtraction {
             .ThenByDescending(static field => field.Score)
             .Take(8)) {
             builder.Append("    ").Append(field.Name).Append(" = ");
-            if (string.IsNullOrWhiteSpace(field.Attribute)) {
+            bool hasAttribute = !string.IsNullOrWhiteSpace(field.Attribute);
+            if (!hasAttribute && !field.MultiplePerItem) {
                 builder.Append('\'')
                     .Append(EscapePowerShellSingleQuotedString(field.Selector))
                     .AppendLine("'");
-            } else {
-                builder.Append("@{ Selector = '")
-                    .Append(EscapePowerShellSingleQuotedString(field.Selector))
-                    .Append("'; Attribute = '")
-                    .Append(EscapePowerShellSingleQuotedString(field.Attribute))
-                    .AppendLine("' }");
+                continue;
             }
+
+            builder.Append("@{ Selector = '").Append(EscapePowerShellSingleQuotedString(field.Selector)).Append('\'');
+            if (hasAttribute) {
+                builder.Append("; Attribute = '").Append(EscapePowerShellSingleQuotedString(field.Attribute)).Append('\'');
+            }
+
+            if (field.MultiplePerItem) builder.Append("; All = $true");
+            builder.AppendLine(" }");
         }
 
         sourceResult.Command = builder.Append('}').ToString();

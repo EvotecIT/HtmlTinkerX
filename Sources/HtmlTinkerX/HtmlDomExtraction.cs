@@ -27,6 +27,7 @@ public static partial class HtmlDomExtraction {
     private static readonly string[] SemanticAttributes = { "data-type", "itemprop", "name", "role" };
     internal static readonly Regex SafeCssIdentifier = new(@"^-?[_a-zA-Z]+[_a-zA-Z0-9-]*$", RegexOptions.Compiled);
     private static readonly char[] UnquotableValueCharacters = { '\'', '\\', '\n', '\r', '\f' };
+    private static readonly Regex TrailingPosition = new(@":nth-of-type\(\d+\)$", RegexOptions.Compiled);
     private static readonly Regex PropertyTokenSplit = new(@"[^a-zA-Z0-9]+", RegexOptions.Compiled);
 
     /// <summary>
@@ -355,6 +356,10 @@ public static partial class HtmlDomExtraction {
             }
         }
 
+        if (!completeStructuralEvidence) {
+            MergeRepeatedSiblingFields(fields, items, sampleItemCount, baseUri, index);
+        }
+
         List<HtmlDomSelectorFieldCandidate> candidates = new();
         foreach (FieldAccumulator field in fields.Values) {
             int coverage = (int)Math.Round(field.ItemMatchCount * 100d / sampleItemCount);
@@ -398,6 +403,52 @@ public static partial class HtmlDomExtraction {
             .ToArray();
         EnsureUniquePropertyNames(ranked);
         return ranked;
+    }
+
+    /// <summary>
+    /// Turns numbered siblings into one multi-value field when their number changes between items. Tags or contributors
+    /// form a list, while siblings that always come in the same number are treated as separate columns and stay numbered.
+    /// </summary>
+    private static void MergeRepeatedSiblingFields(
+        Dictionary<string, FieldAccumulator> fields,
+        IReadOnlyList<IElement> items,
+        int sampleItemCount,
+        Uri? baseUri,
+        HtmlDomIndex index) {
+        List<IGrouping<(string Selector, string Attribute), KeyValuePair<string, FieldAccumulator>>> groups = fields
+            .Where(static field => TrailingPosition.IsMatch(field.Value.Selector))
+            .GroupBy(static field => (TrailingPosition.Replace(field.Value.Selector, string.Empty), field.Value.Attribute))
+            .Where(static group => group.Skip(1).Any())
+            .ToList();
+        foreach (IGrouping<(string Selector, string Attribute), KeyValuePair<string, FieldAccumulator>> group in groups) {
+            FieldAccumulator merged = new(group.Key.Selector, group.Key.Attribute, group.First().Value.Element);
+            HashSet<int> matchCounts = new();
+            for (int itemIndex = 0; itemIndex < sampleItemCount; itemIndex++) {
+                IElement item = items[itemIndex];
+                int matchCount = 0;
+                foreach (IElement element in index.Select(item, merged.Selector) ?? Array.Empty<IElement>()) {
+                    FieldObservation? observation = CreateFieldObservations(item, element, baseUri, index)
+                        .FirstOrDefault(candidate => candidate.Attribute.Equals(merged.Attribute, StringComparison.Ordinal));
+                    if (observation == null) continue;
+                    matchCount++;
+                    merged.AnyElementHasChildren |= element.Children.Length > 0;
+                    if (merged.SampleValues.Count < 5
+                        && !merged.SampleValues.Contains(observation.Value, StringComparer.Ordinal)) {
+                        merged.SampleValues.Add(observation.Value);
+                    }
+                }
+
+                if (matchCount == 0) continue;
+                matchCounts.Add(matchCount);
+                merged.ItemMatchCount++;
+                merged.TotalMatchCount += matchCount;
+                merged.MultiplePerItem |= matchCount > 1;
+            }
+
+            if (matchCounts.Count < 2) continue;
+            foreach (KeyValuePair<string, FieldAccumulator> field in group) fields.Remove(field.Key);
+            fields[merged.Selector + "\n" + merged.Attribute] = merged;
+        }
     }
 
     private static IEnumerable<FieldObservation> CreateFieldObservations(

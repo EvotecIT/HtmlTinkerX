@@ -250,4 +250,21 @@ public class HtmlDomExtractionTests {
         Assert.Contains(links, field => field.Selector == "a:nth-of-type(2)");
         Assert.Contains("Link2", card.SuggestedCommand, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("<a href='/t/1'>one</a>", true)]
+    [InlineData("<a href='/t/1'>one</a><a href='/t/2'>two</a>", false)]
+    public void DiscoverSelectors_ListsSiblingsOnlyWhenTheirNumberVaries(string lastItemLinks, bool expectedList) {
+        string html = "<ul>" + string.Concat(Enumerable.Repeat(
+            "<li class='row'><a href='/a'>first</a><a href='/b'>second</a></li>", 2))
+            + $"<li class='row'>{lastItemLinks}</li></ul>";
+
+        HtmlDomSelectorFieldCandidate[] links = HtmlDomExtraction.DiscoverSelectors(html)
+            .First(static candidate => candidate.Selector == "li.row")
+            .Fields.Where(static field => field.Attribute == "href").ToArray();
+
+        Assert.Equal(expectedList ? new[] { "a" } : new[] { "a:nth-of-type(1)", "a:nth-of-type(2)" },
+            links.Select(static field => field.Selector).OrderBy(static selector => selector, StringComparer.Ordinal));
+        Assert.All(links, field => Assert.Equal(expectedList, field.MultiplePerItem));
+    }
 }
