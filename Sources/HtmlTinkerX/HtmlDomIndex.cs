@@ -76,6 +76,13 @@ internal sealed class HtmlDomIndex {
         return position >= start && position <= _lastDescendant[start];
     }
 
+    /// <summary>Whether the container or one of its descendants is at one of the sorted positions.</summary>
+    internal bool ContainsAny(IElement container, int[] sortedPositions) {
+        int start = _positions[container];
+        int found = LowerBound(sortedPositions, start);
+        return found < sortedPositions.Length && sortedPositions[found] <= _lastDescendant[start];
+    }
+
     internal bool IsInsideNavigation(IElement element) => _insideNavigation[_positions[element]];
 
     /// <summary>Whether two elements have the same tag and the same ancestor tags.</summary>

@@ -24,6 +24,9 @@ public sealed class HtmlDomSelectorFieldCandidate {
     /// <summary>Whether more than one value was observed in at least one item.</summary>
     public bool MultiplePerItem { get; set; }
 
+    /// <summary>Whether numbered siblings were merged into this field, which makes it worth reporting on its own.</summary>
+    internal bool IsSiblingList { get; set; }
+
     /// <summary>Representative decoded values.</summary>
     public string[] SampleValues { get; set; } = Array.Empty<string>();
 

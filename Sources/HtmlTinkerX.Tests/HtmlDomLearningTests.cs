@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Xunit;
 
@@ -128,4 +129,50 @@ public class HtmlDomLearningTests {
         Assert.Equal("Sofa", record.Values["Title"]);
         Assert.Equal(2300.99m, record.Values["Price"]);
     }
+
+    [Fact]
+    public void LearnFromExample_FindsRecordsThatFollowManyEqualValues() {
+        string html = Rows(Enumerable.Range(1, 300).Select(static number => ($"Item {number}", "1")));
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "Item 250"), ("Stock", 1)));
+
+        Assert.Equal(300, learned.ItemCount);
+    }
+
+    [Theory]
+    [InlineData("12", "12.50", "7.25", 12, "12.50")]
+    [InlineData("5 €", "12,50 €", "1.007,25 €", 5, "12.50")]
+    [InlineData("SKU-1234", "SKU-15", "SKU-7", 1234, "15")]
+    [InlineData("Pack of 3: $5.50", "Pack of 12: $9.00", "Pack of 6", 5.5, "9")]
+    public void LearnFromExample_ReadsNumbersTheWayThePageWritesThem(string first, string second, string third, object example, string expected) {
+        // The records after the first sixty still decide the type.
+        string html = Rows(new[] { ("A", first), ("B", second), ("C", third) }
+            .Concat(Enumerable.Range(0, 200).Select(number => ($"Filler {number}", first))));
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "A"), ("Value", example)));
+
+        HtmlDomExtractionReport report = Extract(html, learned);
+        Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture), Convert.ToDecimal(report.Records[1].Values["Value"], CultureInfo.InvariantCulture));
+        Assert.Equal(third == "Pack of 6", report.Records[2].Values["Value"] == null);
+    }
+
+    [Fact]
+    public void LearnFromExample_IgnoresLinksThatCannotBeResolved() {
+        string html = "<a href='//'>x</a><a href='http://'>y</a>" + Rows(new[] { ("A", "z"), ("B", "w") });
+
+        Assert.Equal(2, HtmlDomExtraction.LearnFromExample(html, Example(("Title", "A"), ("Value", "z")), BaseUri).ItemCount);
+    }
+
+    [Fact]
+    public void ExtractReport_ReportsAPatternThatTakesTooLong() {
+        HtmlDomExtractionReport report = HtmlDomExtraction.ExtractReport($"<p>{new string('a', 60)}!</p>", "p",
+            new Dictionary<string, HtmlDomFieldDefinition> { ["Value"] = new() { Pattern = "^(a+)+$" } });
+
+        HtmlDomFieldDiagnostic field = Assert.Single(report.Fields);
+        Assert.Equal(HtmlDomFieldStatus.InvalidValue, field.Status);
+        Assert.Contains("'Value'", field.Error);
+    }
+
+    private static string Rows(IEnumerable<(string Title, string Value)> rows) =>
+        "<ul>" + string.Concat(rows.Select(static row => $"<li class='p'><h3>{row.Title}</h3><i class='q'>{row.Value}</i></li>")) + "</ul>";
 }

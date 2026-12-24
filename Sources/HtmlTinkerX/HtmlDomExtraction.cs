@@ -212,7 +212,7 @@ public static partial class HtmlDomExtraction {
             }
 
             HtmlDomSelectorFieldCandidate[] fields = GetFields(items);
-            if (fields.Length < 2) {
+            if (fields.Length < 2 && !fields.Any(static field => field.IsSiblingList)) {
                 continue;
             }
 
@@ -298,7 +298,7 @@ public static partial class HtmlDomExtraction {
             .Select(match => valueSelector == null
                 ? ReadElementValue(match, definition, baseUri, index)
                 : valueSelector.Read(match, definition.ResolveUrl, baseUri))
-            .Select(value => ApplyFieldPattern(value, definition))
+            .Select(value => ApplyFieldPattern(value, definition, propertyName))
             .Where(value => value != null
                 && (!definition.TreatEmptyAsMissing || !string.IsNullOrWhiteSpace(value as string)));
         // An indexed read only needs the value it returns, unless the rule also counts values.
@@ -390,6 +390,7 @@ public static partial class HtmlDomExtraction {
                 ItemMatchCount = field.ItemMatchCount,
                 CoveragePercent = coverage,
                 MultiplePerItem = field.MultiplePerItem,
+                IsSiblingList = field.IsSiblingList,
                 SampleValues = field.SampleValues.ToArray(),
                 Score = score
             });
@@ -406,8 +407,8 @@ public static partial class HtmlDomExtraction {
     }
 
     /// <summary>
-    /// Turns numbered siblings into one multi-value field when their number changes between items. Tags or contributors
-    /// form a list, while siblings that always come in the same number are treated as separate columns and stay numbered.
+    /// Turns numbered siblings into one multi-value field when their number clearly changes between items. Tags or
+    /// contributors form a list, while table cells and siblings with at most an optional last one stay separate columns.
     /// </summary>
     private static void MergeRepeatedSiblingFields(
         Dictionary<string, FieldAccumulator> fields,
@@ -421,8 +422,13 @@ public static partial class HtmlDomExtraction {
             .Where(static group => group.Skip(1).Any())
             .ToList();
         foreach (IGrouping<(string Selector, string Attribute), KeyValuePair<string, FieldAccumulator>> group in groups) {
+            IElement sibling = group.First().Value.Element;
+            if (sibling.LocalName is "td" or "th") continue;
+            // Every position in the same number of items means the count never changes, which avoids a query per group.
+            if (!fields.ContainsKey(group.Key.Selector + "\n" + group.Key.Attribute)
+                && group.Select(static field => field.Value.ItemMatchCount).Distinct().Count() == 1) continue;
             FieldAccumulator merged = new(group.Key.Selector, group.Key.Attribute, group.First().Value.Element);
-            HashSet<int> matchCounts = new();
+            List<int> matchCounts = new();
             for (int itemIndex = 0; itemIndex < sampleItemCount; itemIndex++) {
                 IElement item = items[itemIndex];
                 int matchCount = 0;
@@ -445,7 +451,10 @@ public static partial class HtmlDomExtraction {
                 merged.MultiplePerItem |= matchCount > 1;
             }
 
-            if (matchCounts.Count < 2) continue;
+            int distinctCounts = matchCounts.Distinct().Count();
+            bool usuallyRepeats = matchCounts.Count(static count => count > 1) >= matchCounts.Count * 0.8;
+            if (distinctCounts < 2 || (distinctCounts == 2 && usuallyRepeats)) continue;
+            merged.IsSiblingList = true;
             foreach (KeyValuePair<string, FieldAccumulator> field in group) fields.Remove(field.Key);
             fields[merged.Selector + "\n" + merged.Attribute] = merged;
         }
@@ -565,9 +574,10 @@ public static partial class HtmlDomExtraction {
     private static bool MatchesPath(IElement element, List<(string Selector, int Position)> segments, HtmlDomIndex index) {
         IElement? current = element;
         foreach ((string selector, int position) in segments) {
+            // The position is much cheaper to check and rules out nearly every candidate in a long list.
             if (current == null
-                || !index.Matches(current, selector)
-                || (position != 0 && Math.Max(index.GetPositionOfType(current), 1) != position)) {
+                || (position != 0 && Math.Max(index.GetPositionOfType(current), 1) != position)
+                || !index.Matches(current, selector)) {
                 return false;
             }
 
@@ -777,9 +787,10 @@ public static partial class HtmlDomExtraction {
             return normalized;
         }
 
-        return Uri.TryCreate(normalized, UriKind.RelativeOrAbsolute, out Uri? parsed)
-            ? (parsed!.IsAbsoluteUri ? parsed.ToString() : new Uri(baseUri, parsed).ToString())
-            : normalized;
+        if (!Uri.TryCreate(normalized, UriKind.RelativeOrAbsolute, out Uri? parsed)) return normalized;
+        if (parsed!.IsAbsoluteUri) return parsed.ToString();
+        // Pages contain links such as "//" that cannot be combined with a base URL.
+        return Uri.TryCreate(baseUri, parsed, out Uri? resolved) ? resolved!.ToString() : normalized;
     }
 
     internal static string NormalizeWhitespace(string? value) =>
@@ -813,6 +824,7 @@ public static partial class HtmlDomExtraction {
         internal int ItemMatchCount { get; set; }
         internal int TotalMatchCount { get; set; }
         internal bool MultiplePerItem { get; set; }
+        internal bool IsSiblingList { get; set; }
         internal List<string> SampleValues { get; } = new();
     }
 }

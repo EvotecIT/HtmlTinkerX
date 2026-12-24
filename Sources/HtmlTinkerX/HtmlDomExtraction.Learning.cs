@@ -11,8 +11,11 @@ namespace HtmlTinkerX;
 
 /// <summary>Learns record and field selectors from example values that are visible on the page.</summary>
 public static partial class HtmlDomExtraction {
-    // First number in a text, with grouped thousands and decimals in any common notation.
-    private const string NumberPattern = @"[-+\u2212]?\d+(?:[ '\u2019]\d{3}(?!\d)|[.,]\d+)*";
+    private const string UnsignedNumberPattern = @"\d+(?:[ '\u2019]\d{3}(?!\d)|[.,]\d+)*";
+    // First number in a text, with grouped thousands and decimals in any common notation. A hyphen inside a code such as
+    // SKU-15 is not a sign.
+    private const string NumberPattern = @"(?:(?<![\p{L}\d])[-+\u2212])?" + UnsignedNumberPattern;
+    private const int MaximumSkippedNumbers = 3;
     // Invariant 1,234.50; German 1.234,50; Polish 1 234,50; Swiss 1'234.50.
     private static readonly string[] NumberCultures = { string.Empty, "de-DE", "pl-PL", "de-CH" };
     private static readonly HashSet<string> UnlearnableTags = new(StringComparer.Ordinal) {
@@ -22,10 +25,10 @@ public static partial class HtmlDomExtraction {
     private static readonly Regex GeneratedClass = new(
         @"\d{4,}|^(?:css|sc|jsx|emotion)-|(?:^|[-_])(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{5,}$", RegexOptions.Compiled);
     private static readonly char[] SelectorQualifiers = { '.', '#', '[', ':' };
-    private const int MaximumExampleMatches = 200;
     private const int MaximumContainers = 5;
     private const int MaximumContainerClimb = 3;
     private const int CoverageSampleSize = 60;
+    private const int FinalSampleSize = 2000;
     private const int MaximumContextLength = 80;
     private const int MaximumNumberTextLength = 120;
 
@@ -94,6 +97,11 @@ public static partial class HtmlDomExtraction {
                 "The example record was found, but no selector reads every example value from it. Try values copied exactly from the page, or fewer fields.");
         }
 
+        if (best.Count > CoverageSampleSize) {
+            // One record outside the sample can need another type, such as 12.50 among whole numbers.
+            best = EvaluateItemSelector(index, best.Selector, best.ExampleItem, 0, examples, matches, effectiveBaseUri, sampleSize: FinalSampleSize) ?? best;
+        }
+
         best = ExcludeEmptyItems(index, best, examples, matches, effectiveBaseUri);
         return DescribeLearned(best, baseUri, commandSource);
     }
@@ -159,7 +167,6 @@ public static partial class HtmlDomExtraction {
         foreach (StringComparison comparison in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase }) {
             List<ExampleMatch> matches = new();
             foreach (IElement element in GetLearnableElements(index)) {
-                if (matches.Count >= MaximumExampleMatches) break;
                 if (index.GetText(element).Equals(text, comparison)) {
                     matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition()));
                 } else if (element.Children.Length > 0 && NormalizeWhitespace(GetOwnText(element)).Equals(text, comparison)) {
@@ -186,7 +193,6 @@ public static partial class HtmlDomExtraction {
     private static List<ExampleMatch> FindSurroundedTextMatches(HtmlDomIndex index, string text) {
         List<ExampleMatch> matches = new();
         foreach (IElement element in GetLearnableElements(index)) {
-            if (matches.Count >= MaximumExampleMatches) break;
             string content = index.GetText(element);
             int start = content.IndexOf(text, StringComparison.Ordinal);
             if (start < 0
@@ -211,10 +217,15 @@ public static partial class HtmlDomExtraction {
     }
 
     private static List<ExampleMatch> FindNumberMatches(HtmlDomIndex index, object value) {
-        decimal expected = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
         List<ExampleMatch> matches = new();
+        decimal expected;
+        try {
+            expected = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+        } catch (OverflowException) {
+            return matches;
+        }
+
         foreach (IElement element in GetLearnableElements(index)) {
-            if (matches.Count >= MaximumExampleMatches) break;
             string text = index.GetText(element);
             // A parent repeats its child's text, so the innermost element is the one worth learning.
             if (text.Length <= MaximumNumberTextLength
@@ -232,34 +243,46 @@ public static partial class HtmlDomExtraction {
 
     private static bool ContainsNumber(string text, decimal expected) =>
         text.Length <= MaximumNumberTextLength
-        && NumberCultures.Any(culture => TryReadNumber(text, culture, out decimal number) && number == expected);
+        && NumberCultures.Any(culture => ReadNumbers(text, culture).Any(number => number == expected));
 
-    private static bool TryReadNumber(string text, string culture, out decimal number) {
-        number = 0;
-        Match match = Regex.Match(text, NumberPattern, RegexOptions.CultureInvariant, TextPatternTimeout);
-        return match.Success && decimal.TryParse(
-            NormalizeNumberText(match.Value, CultureInfo.GetCultureInfo(culture)), NumberStyles.Number, CultureInfo.GetCultureInfo(culture), out number);
+    private static IEnumerable<decimal?> ReadNumbers(string text, string culture) {
+        CultureInfo format = CultureInfo.GetCultureInfo(culture);
+        return Regex.Matches(text, NumberPattern, RegexOptions.CultureInvariant, TextPatternTimeout)
+            .Cast<Match>()
+            .Take(MaximumSkippedNumbers + 1)
+            .Select(match => TryParseNumber(match.Value, format, out decimal number) ? number : (decimal?)null);
     }
+
+    // "Pack of 3: $5.50" needs the second number. The skipped ones are atomic, so a text with fewer numbers gives none.
+    private static string BuildNumberPattern(int skipped) =>
+        skipped == 0 ? NumberPattern : $@"^(?:\D*(?>{UnsignedNumberPattern})){{{skipped}}}\D*?({NumberPattern})";
 
     private static void AddNumberMatches(
         List<ExampleMatch> matches, IElement element, string? attribute, string text, decimal expected, object value) {
         foreach (string culture in NumberCultures) {
-            if (!TryReadNumber(text, culture, out decimal number) || number != expected) continue;
-            // Whole numbers stay whole when every record agrees; otherwise the decimal rule wins on coverage.
-            Type[] types = IsWholeNumber(value) ? new[] { typeof(int), typeof(long), typeof(decimal) } : new[] { typeof(decimal) };
-            matches.AddRange(types.Select(type => new ExampleMatch(element, new HtmlDomFieldDefinition {
-                Attribute = attribute,
-                DataType = type,
-                Pattern = NumberPattern,
-                Culture = culture.Length == 0 ? null : culture
-            })));
+            int skipped = 0;
+            foreach (decimal? number in ReadNumbers(text, culture)) {
+                if (number == expected) {
+                    // Whole numbers stay whole when every record agrees; otherwise the decimal rule wins on coverage.
+                    Type[] types = IsWholeNumber(value) ? new[] { typeof(int), typeof(long), typeof(decimal) } : new[] { typeof(decimal) };
+                    string pattern = BuildNumberPattern(skipped);
+                    matches.AddRange(types.Select(type => new ExampleMatch(element, new HtmlDomFieldDefinition {
+                        Attribute = attribute,
+                        DataType = type,
+                        Pattern = pattern,
+                        Culture = culture.Length == 0 ? null : culture
+                    })));
+                    break;
+                }
+
+                skipped++;
+            }
         }
     }
 
     private static List<ExampleMatch> FindDateMatches(HtmlDomIndex index, object value) {
         List<ExampleMatch> matches = new();
         foreach (IElement element in GetLearnableElements(index)) {
-            if (matches.Count >= MaximumExampleMatches) break;
             foreach (string? attribute in GetLearnableAttributes(element).Select(static item => (string?)item.Name).Concat(new string?[] { null })) {
                 string text = attribute == null ? index.GetText(element) : element.GetAttribute(attribute)!;
                 if (text.Length is < 6 or > 64 || !text.Any(char.IsDigit)) continue;
@@ -301,10 +324,11 @@ public static partial class HtmlDomExtraction {
     /// <summary>Smallest elements that contain at least one match for every example field.</summary>
     private static IElement[] FindContainers(HtmlDomIndex index, IReadOnlyDictionary<string, List<ExampleMatch>> matches) {
         List<ExampleMatch> rarest = matches.Values.OrderBy(static found => found.Count).First();
+        int[][] positions = matches.Values.Select(found => GetSortedPositions(index, found)).ToArray();
         Dictionary<int, IElement> containers = new();
         foreach (ExampleMatch match in rarest) {
             for (IElement? element = match.Element; element != null; element = element.ParentElement) {
-                if (!matches.Values.All(found => found.Any(other => index.Contains(element, other.Element)))) continue;
+                if (!positions.All(found => index.ContainsAny(element, found))) continue;
                 if (!UnlearnableTags.Contains(element.LocalName)) containers[index.GetPosition(element)] = element;
                 break;
             }
@@ -316,6 +340,9 @@ public static partial class HtmlDomExtraction {
             .Take(MaximumContainers)
             .ToArray();
     }
+
+    private static int[] GetSortedPositions(HtmlDomIndex index, IEnumerable<ExampleMatch> matches) =>
+        matches.Select(match => index.GetPosition(match.Element)).Distinct().OrderBy(static position => position).ToArray();
 
     private static IEnumerable<string> BuildItemSelectors(IElement item) {
         string[] own = BuildLocalSelectors(item).ToArray();
@@ -354,7 +381,8 @@ public static partial class HtmlDomExtraction {
     private static LearnedCandidate? EvaluateItemSelector(
         HtmlDomIndex index, string selector, IElement item, int climb,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> examples,
-        IReadOnlyList<Dictionary<string, List<ExampleMatch>>> matches, Uri? baseUri, double scoreToBeat = 0) {
+        IReadOnlyList<Dictionary<string, List<ExampleMatch>>> matches, Uri? baseUri, double scoreToBeat = 0,
+        int sampleSize = CoverageSampleSize) {
         IReadOnlyList<IElement>? items = index.Select(index.Document.DocumentElement, selector);
         if (items == null || items.Count == 0) return null;
         // More records are better evidence, but only while they still have the example's fields.
@@ -364,13 +392,14 @@ public static partial class HtmlDomExtraction {
         IElement[] exampleItems = new IElement[examples.Count];
         exampleItems[0] = item;
         for (int example = 1; example < examples.Count; example++) {
+            int[][] positions = matches[example].Values.Select(field => GetSortedPositions(index, field)).ToArray();
             IElement? found = items.FirstOrDefault(candidate => candidate != item
-                && matches[example].Values.All(field => field.Any(match => index.Contains(candidate, match.Element))));
+                && positions.All(field => index.ContainsAny(candidate, field)));
             if (found == null) return null;
             exampleItems[example] = found;
         }
 
-        IElement[] sample = SampleItems(items, exampleItems);
+        IElement[] sample = SampleItems(items, exampleItems, sampleSize);
         List<LearnedRule> rules = new();
         foreach (string name in examples[0].Keys) {
             LearnedRule? rule = FindBestRule(index, name, exampleItems, sample, examples, matches[0][name], baseUri);
@@ -388,10 +417,10 @@ public static partial class HtmlDomExtraction {
         return new LearnedCandidate(selector, items.Count, coverage, score, rules.OrderBy(static rule => rule.Position).ToArray(), item);
     }
 
-    private static IElement[] SampleItems(IReadOnlyList<IElement> items, IElement[] exampleItems) {
-        if (items.Count <= CoverageSampleSize) return items.ToArray();
-        return Enumerable.Range(0, CoverageSampleSize)
-            .Select(position => items[(int)((long)position * items.Count / CoverageSampleSize)])
+    private static IElement[] SampleItems(IReadOnlyList<IElement> items, IElement[] exampleItems, int size) {
+        if (items.Count <= size) return items.ToArray();
+        return Enumerable.Range(0, size)
+            .Select(position => items[(int)((long)position * items.Count / size)])
             .Concat(exampleItems)
             .Distinct()
             .ToArray();
@@ -408,7 +437,9 @@ public static partial class HtmlDomExtraction {
     private static LearnedRule? FindBestRule(
         HtmlDomIndex index, string name, IElement[] exampleItems, IElement[] sample,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> examples, List<ExampleMatch> matches, Uri? baseUri) {
-        bool all = IsList(examples[0][name]);
+        object?[] shown = examples.SelectMany(example => example.Where(field => field.Key.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            .Select(static field => field.Value).ToArray();
+        bool all = shown.Any(IsList);
         LearnedRule? best = null;
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (ExampleMatch match in matches.Where(match => index.Contains(exampleItems[0], match.Element))) {
@@ -432,7 +463,7 @@ public static partial class HtmlDomExtraction {
                     if (value == null || (value is string text && text.Length == 0) || (value is object?[] list && list.Length == 0)) continue;
                     read++;
                     resemblance += GetResemblance(index, item, selector, match.Element);
-                    if (value is string shown && (shown.EndsWith("...", StringComparison.Ordinal) || shown.EndsWith("\u2026", StringComparison.Ordinal))) truncated++;
+                    if (value is string title && (title.EndsWith("...", StringComparison.Ordinal) || title.EndsWith("\u2026", StringComparison.Ordinal))) truncated++;
                 }
 
                 double coverage = (double)read / sample.Length;
@@ -443,6 +474,7 @@ public static partial class HtmlDomExtraction {
                     - (0.1 * (1 - resemblance))
                     - (0.1 * truncated / sample.Length) - GetSelectorPenalty(definition.Selector)
                     - (definition.Attribute != null && !IsUriAttribute(definition.Attribute) ? 0.001 : 0)
+                    - (definition.Pattern?[0] == '^' && definition.DataType != null ? 0.005 : 0)
                     - (definition.DataType == typeof(long) ? 0.0001 : definition.DataType == typeof(decimal) ? 0.0002 : 0);
                 if (best == null || score > best.Score) {
                     best = new LearnedRule(name, definition, coverage, resemblance, score, index.GetPosition(match.Element));

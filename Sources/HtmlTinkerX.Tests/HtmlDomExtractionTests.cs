@@ -252,19 +252,18 @@ public class HtmlDomExtractionTests {
     }
 
     [Theory]
-    [InlineData("<a href='/t/1'>one</a>", true)]
-    [InlineData("<a href='/t/1'>one</a><a href='/t/2'>two</a>", false)]
-    public void DiscoverSelectors_ListsSiblingsOnlyWhenTheirNumberVaries(string lastItemLinks, bool expectedList) {
-        string html = "<ul>" + string.Concat(Enumerable.Repeat(
-            "<li class='row'><a href='/a'>first</a><a href='/b'>second</a></li>", 2))
-            + $"<li class='row'>{lastItemLinks}</li></ul>";
+    [InlineData("<a href='/1'>1</a><a href='/2'>2</a>", "<a href='/3'>3</a>", true)]
+    [InlineData("<a href='/1'>1</a><a href='/2'>2</a>", "<a href='/3'>3</a><a href='/4'>4</a>", false)]
+    [InlineData("<a href='/1'>1</a><a href='/2'>2</a>", "<a href='/3'>3</a><a href='/4'>4</a><a href='/5'>5</a>", false)]
+    public void DiscoverSelectors_ListsSiblingsOnlyWhenTheirNumberClearlyVaries(string links, string lastLinks, bool expectedList) {
+        string html = $"<ul><li class='row'>{links}</li><li class='row'>{links}</li><li class='row'>{lastLinks}</li></ul>";
 
-        HtmlDomSelectorFieldCandidate[] links = HtmlDomExtraction.DiscoverSelectors(html)
+        HtmlDomSelectorFieldCandidate[] fields = HtmlDomExtraction.DiscoverSelectors(html)
             .First(static candidate => candidate.Selector == "li.row")
             .Fields.Where(static field => field.Attribute == "href").ToArray();
 
         Assert.Equal(expectedList ? new[] { "a" } : new[] { "a:nth-of-type(1)", "a:nth-of-type(2)" },
-            links.Select(static field => field.Selector).OrderBy(static selector => selector, StringComparer.Ordinal));
-        Assert.All(links, field => Assert.Equal(expectedList, field.MultiplePerItem));
+            fields.Select(static field => field.Selector).OrderBy(static selector => selector, StringComparer.Ordinal));
+        Assert.All(fields, field => Assert.Equal(expectedList, field.MultiplePerItem));
     }
 }

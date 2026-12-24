@@ -50,7 +50,15 @@ public static partial class HtmlDomExtraction {
             Dictionary<string, object?> values = new(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, HtmlDomFieldDefinition> property in properties) {
                 HtmlDomFieldDefinition definition = property.Value;
-                object?[] selected = ReadFieldValues(items[index], definition, property.Key, effectiveBaseUri, out int matchCount);
+                object?[] selected = Array.Empty<object?>();
+                int matchCount = 0;
+                FormatException? unreadable = null;
+                try {
+                    selected = ReadFieldValues(items[index], definition, property.Key, effectiveBaseUri, out matchCount);
+                } catch (FormatException exception) {
+                    unreadable = exception;
+                }
+
                 HtmlDomFieldDiagnostic field = new() {
                     ItemIndex = index, PropertyName = property.Key, Selector = definition.Selector,
                     Attribute = definition.Attribute, ValueKind = definition.ValueKind,
@@ -60,13 +68,14 @@ public static partial class HtmlDomExtraction {
                 };
                 object? value = null;
                 try {
+                    if (unreadable != null) throw unreadable;
                     value = ConvertFieldValues(selected, definition, property.Key, index);
                     field.Status = selected.Length > 0 ? HtmlDomFieldStatus.Extracted
                         : !definition.All && definition.DefaultValue != null ? HtmlDomFieldStatus.Defaulted
                         : HtmlDomFieldStatus.Missing;
-                } catch (FormatException) {
+                } catch (FormatException exception) {
                     field.Status = HtmlDomFieldStatus.InvalidValue;
-                    field.Error = FieldConversionError(property.Key, index, GetFieldDataType(definition)!).Message;
+                    field.Error = exception.Message;
                 } catch (InvalidOperationException exception) when (GetFieldCountViolation(selected.Length, definition).HasValue) {
                     field.Status = GetFieldCountViolation(selected.Length, definition)!.Value;
                     field.Error = exception.Message;

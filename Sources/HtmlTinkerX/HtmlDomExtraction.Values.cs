@@ -27,10 +27,32 @@ public static partial class HtmlDomExtraction {
             : ConvertFieldValue(values[0], definition, propertyName, itemIndex);
     }
 
-    private static object? ApplyFieldPattern(object? value, HtmlDomFieldDefinition definition) {
+    private static object? ApplyFieldPattern(object? value, HtmlDomFieldDefinition definition, string propertyName) {
         if (value is not string text || string.IsNullOrEmpty(definition.Pattern)) return value;
-        Match match = Regex.Match(text, definition.Pattern!, RegexOptions.CultureInvariant, TextPatternTimeout);
-        return match.Success ? match.Groups[match.Groups.Count > 1 ? 1 : 0].Value : null;
+        try {
+            Match match = Regex.Match(text, definition.Pattern!, RegexOptions.CultureInvariant, TextPatternTimeout);
+            return match.Success ? match.Groups[match.Groups.Count > 1 ? 1 : 0].Value : null;
+        } catch (RegexMatchTimeoutException exception) {
+            throw new FormatException($"The pattern for property '{propertyName}' took too long to match a value.", exception);
+        }
+    }
+
+    private static bool TryParseNumber(string text, CultureInfo culture, out decimal number) {
+        number = 0;
+        string normalized = NormalizeNumberText(text, culture);
+        return HasValidGrouping(normalized, culture) && decimal.TryParse(normalized, NumberStyles.Number, culture, out number);
+    }
+
+    // .NET ignores where group separators are, so "12,50" would read as 1250 in a culture with decimal points.
+    private static bool HasValidGrouping(string text, CultureInfo culture) {
+        string separator = culture.NumberFormat.NumberGroupSeparator;
+        if (separator is not ("." or ",")) return true;
+        string[] parts = text.Split(new[] { culture.NumberFormat.NumberDecimalSeparator }, StringSplitOptions.None);
+        string[] groups = parts[0].TrimStart('-', '+').Split(separator[0]);
+        // Groups of two before the last one are used for large numbers in India.
+        return !parts.Skip(1).Any(part => part.Contains(separator))
+            && (groups.Length == 1 || (groups[0].Length is >= 1 and <= 3 && groups[groups.Length - 1].Length == 3
+                && groups.Skip(1).All(static group => group.Length is 2 or 3)));
     }
 
     // Pages use a typographic minus, and spaces or apostrophes that differ from the culture's own group separator.
@@ -111,11 +133,9 @@ public static partial class HtmlDomExtraction {
 
         // A pattern has already isolated the number, so its grouping can be normalized without changing strict fields.
         if (!string.IsNullOrEmpty(definition.Pattern) && (type == typeof(int) || type == typeof(long) || type == typeof(decimal))) {
-            text = NormalizeNumberText(text, culture);
-            if (type != typeof(decimal)
-                && decimal.TryParse(text, NumberStyles.Number, culture, out decimal whole) && decimal.Truncate(whole) == whole) {
-                text = whole.ToString("0", culture);
-            }
+            if (!TryParseNumber(text, culture, out decimal parsed)) throw FieldConversionError(propertyName, itemIndex, type);
+            if (type == typeof(decimal)) return parsed;
+            if (decimal.Truncate(parsed) == parsed) text = parsed.ToString("0", culture);
         }
 
         if (type == typeof(int) && int.TryParse(text, NumberStyles.Integer, culture, out int integer)) {
