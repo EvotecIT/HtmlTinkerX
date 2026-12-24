@@ -19,6 +19,7 @@ internal sealed class HtmlDomIndex {
     private readonly string?[] _text;
     private readonly string?[] _localSelectors;
     private readonly int[] _typePositions;
+    private readonly int[] _tagPaths;
     private readonly Dictionary<IElement, int> _positions;
     private readonly Dictionary<string, int[]?> _matches = new(StringComparer.Ordinal);
 
@@ -32,15 +33,22 @@ internal sealed class HtmlDomIndex {
         _text = new string?[count];
         _localSelectors = new string?[count];
         _typePositions = new int[count];
+        _tagPaths = new int[count];
+        Dictionary<(int Parent, string Tag), int> tagPaths = new();
 
         for (int position = 0; position < count; position++) {
             IElement element = _elements[position];
             _positions[element] = position;
             _lastDescendant[position] = position;
-            _insideNavigation[position] = IsNavigation(element)
-                || (element.ParentElement != null
-                    && _positions.TryGetValue(element.ParentElement, out int parent)
-                    && _insideNavigation[parent]);
+            int parent = element.ParentElement != null && _positions.TryGetValue(element.ParentElement, out int known) ? known : -1;
+            _insideNavigation[position] = IsNavigation(element) || (parent >= 0 && _insideNavigation[parent]);
+            (int Parent, string Tag) path = (parent >= 0 ? _tagPaths[parent] : -1, element.LocalName);
+            if (!tagPaths.TryGetValue(path, out int pathId)) {
+                pathId = tagPaths.Count;
+                tagPaths.Add(path, pathId);
+            }
+
+            _tagPaths[position] = pathId;
         }
 
         for (int position = count - 1; position > 0; position--) {
@@ -61,7 +69,17 @@ internal sealed class HtmlDomIndex {
         return new ArraySegment<IElement>(_elements, position + 1, _lastDescendant[position] - position);
     }
 
+    /// <summary>Whether an element is the container itself or one of its descendants.</summary>
+    internal bool Contains(IElement container, IElement element) {
+        int start = _positions[container];
+        int position = _positions[element];
+        return position >= start && position <= _lastDescendant[start];
+    }
+
     internal bool IsInsideNavigation(IElement element) => _insideNavigation[_positions[element]];
+
+    /// <summary>Whether two elements have the same tag and the same ancestor tags.</summary>
+    internal bool HasSameTagPath(IElement left, IElement right) => _tagPaths[_positions[left]] == _tagPaths[_positions[right]];
 
     /// <summary>Whitespace-normalized text content.</summary>
     internal string GetText(IElement element) {
@@ -104,6 +122,14 @@ internal sealed class HtmlDomIndex {
         IElement[] result = new IElement[to - from];
         for (int index = 0; index < result.Length; index++) result[index] = _elements[matches[from + index]];
         return result;
+    }
+
+    /// <summary>First descendant of an item that matches a selector.</summary>
+    internal IElement? First(IElement item, string selector) {
+        int[]? matches = GetMatches(selector);
+        if (matches == null) return null;
+        GetRange(item, matches, out int from, out int to);
+        return from < to ? _elements[matches[from]] : null;
     }
 
     /// <summary>

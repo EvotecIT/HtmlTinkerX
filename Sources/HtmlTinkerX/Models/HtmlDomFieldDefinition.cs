@@ -16,6 +16,12 @@ public sealed class HtmlDomFieldDefinition {
     public string ValueKind { get; set; } = "Text";
 
     /// <summary>
+    /// Optional regular expression applied to the extracted value before conversion. The first capture group is kept,
+    /// or the whole match when there is no group. A value that does not match counts as missing.
+    /// </summary>
+    public string? Pattern { get; set; }
+
+    /// <summary>
     /// Optional output type: string, int, long, decimal, bool, DateTimeOffset, or an enum.
     /// Nullable value types are accepted. Null preserves the extracted value without conversion.
     /// Enums accept declared member names, ignoring case. Invalid values throw FormatException.
@@ -51,4 +57,6 @@ public sealed class HtmlDomFieldDefinition {
 
     /// <summary>Resolve relative URL attributes against the document or caller-provided base URL.</summary>
     public bool ResolveUrl { get; set; }
+
+    internal HtmlDomFieldDefinition Clone() => (HtmlDomFieldDefinition)MemberwiseClone();
 }

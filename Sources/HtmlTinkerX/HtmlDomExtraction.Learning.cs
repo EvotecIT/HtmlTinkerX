@@ -1,0 +1,668 @@
+using AngleSharp.Dom;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace HtmlTinkerX;
+
+/// <summary>Learns record and field selectors from example values that are visible on the page.</summary>
+public static partial class HtmlDomExtraction {
+    // First number in a text, with grouped thousands and decimals in any common notation.
+    private const string NumberPattern = @"[-+\u2212]?\d+(?:[ '\u2019]\d{3}(?!\d)|[.,]\d+)*";
+    // Invariant 1,234.50; German 1.234,50; Polish 1 234,50; Swiss 1'234.50.
+    private static readonly string[] NumberCultures = { string.Empty, "de-DE", "pl-PL", "de-CH" };
+    private static readonly HashSet<string> UnlearnableTags = new(StringComparer.Ordinal) {
+        "html", "head", "body", "script", "style", "template", "noscript", "meta", "link", "title", "base"
+    };
+    // Class names produced by CSS tooling change with every site build.
+    private static readonly Regex GeneratedClass = new(
+        @"\d{4,}|^(?:css|sc|jsx|emotion)-|(?:^|[-_])(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{5,}$", RegexOptions.Compiled);
+    private static readonly char[] SelectorQualifiers = { '.', '#', '[', ':' };
+    private const int MaximumExampleMatches = 200;
+    private const int MaximumContainers = 5;
+    private const int MaximumContainerClimb = 3;
+    private const int CoverageSampleSize = 60;
+    private const int MaximumContextLength = 80;
+    private const int MaximumNumberTextLength = 120;
+
+    /// <summary>
+    /// Works out how to extract every record on a page from one record you can see.
+    /// </summary>
+    /// <param name="html">HTML markup containing the example record.</param>
+    /// <param name="example">Field names and the values one record shows, for example Title = "Blue lamp", Price = 12.5m.
+    /// Text, numbers, dates and URLs are supported. A number or date example also makes the field return that type.
+    /// A collection of values makes the field return every value, for example tags.</param>
+    /// <param name="baseUri">Optional page URL used to resolve and compare relative links.</param>
+    /// <returns>Learned selectors and field rules with their coverage. Check Confidence and Warnings before reuse.</returns>
+    /// <exception cref="InvalidOperationException">An example value is not on the page, or no element contains the whole record.</exception>
+    public static HtmlLearnedExtraction LearnFromExample(
+        string html, IReadOnlyDictionary<string, object?> example, Uri? baseUri = null) =>
+        LearnFromExample(html, new[] { example ?? throw new ArgumentNullException(nameof(example)) }, baseUri);
+
+    /// <summary>
+    /// Works out how to extract every record on a page from several records you can see. More examples help when one
+    /// value appears in several places or when records differ in shape.
+    /// </summary>
+    /// <param name="html">HTML markup containing the example records.</param>
+    /// <param name="examples">Example records. Every record must use field names from the first one.</param>
+    /// <param name="baseUri">Optional page URL used to resolve and compare relative links.</param>
+    /// <param name="commandSource">Optional source context used to build the suggested command.</param>
+    /// <returns>Learned selectors and field rules with their coverage.</returns>
+    public static HtmlLearnedExtraction LearnFromExample(
+        string html, IReadOnlyList<IReadOnlyDictionary<string, object?>> examples, Uri? baseUri = null,
+        HtmlDomCommandSource? commandSource = null) {
+        if (html == null) throw new ArgumentNullException(nameof(html));
+        ValidateExamples(examples);
+
+        using IDocument document = HtmlParser.ParseWithAngleSharp(html);
+        HtmlDomIndex index = new(document);
+        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Dictionary<string, List<ExampleMatch>>[] matches = examples
+            .Select(example => example.ToDictionary(
+                static field => field.Key,
+                field => FindExampleMatches(index, field.Key, field.Value!, effectiveBaseUri),
+                StringComparer.OrdinalIgnoreCase))
+            .ToArray();
+
+        IElement[] containers = FindContainers(index, matches[0]);
+        if (containers.Length == 0) {
+            throw new InvalidOperationException(
+                "The example values were found, but not together in one part of the page. Check that they belong to the same record.");
+        }
+
+        LearnedCandidate? best = null;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (IElement container in containers) {
+            IElement? item = container;
+            for (int climb = 0; item != null && climb <= MaximumContainerClimb && !UnlearnableTags.Contains(item.LocalName); climb++) {
+                foreach (string selector in BuildItemSelectors(item)) {
+                    if (!seen.Add(selector)) continue;
+                    LearnedCandidate? candidate = EvaluateItemSelector(index, selector, item, climb, examples, matches, effectiveBaseUri, best?.Score ?? 0);
+                    if (candidate != null && (best == null || candidate.Score > best.Score)) best = candidate;
+                }
+
+                item = item.ParentElement;
+            }
+        }
+
+        if (best == null) {
+            throw new InvalidOperationException(
+                "The example record was found, but no selector reads every example value from it. Try values copied exactly from the page, or fewer fields.");
+        }
+
+        best = ExcludeEmptyItems(index, best, examples, matches, effectiveBaseUri);
+        return DescribeLearned(best, baseUri, commandSource);
+    }
+
+    private static void ValidateExamples(IReadOnlyList<IReadOnlyDictionary<string, object?>> examples) {
+        if (examples == null) throw new ArgumentNullException(nameof(examples));
+        if (examples.Count == 0 || examples[0] == null || examples[0].Count == 0) {
+            throw new ArgumentException("At least one example field is required.", nameof(examples));
+        }
+
+        foreach (IReadOnlyDictionary<string, object?> example in examples) {
+            foreach (KeyValuePair<string, object?> field in example) {
+                if (string.IsNullOrWhiteSpace(field.Key)) throw new ArgumentException("Example field names cannot be empty.", nameof(examples));
+                if (!examples[0].Keys.Contains(field.Key, StringComparer.OrdinalIgnoreCase)) {
+                    throw new ArgumentException($"Example field '{field.Key}' is missing from the first example.", nameof(examples));
+                }
+
+                object?[] values = GetExampleValues(field.Value);
+                if (values.Length == 0 || values.Any(static value => value == null || (value is string text && string.IsNullOrWhiteSpace(text)))) {
+                    throw new ArgumentException($"Example field '{field.Key}' needs a value that is visible on the page.", nameof(examples));
+                }
+
+                object? unsupported = values.FirstOrDefault(static value =>
+                    !IsNumber(value) && value is not (string or Uri or DateTime or DateTimeOffset));
+                if (unsupported != null) {
+                    throw new ArgumentException(
+                        $"Example field '{field.Key}' has unsupported type '{unsupported.GetType().FullName}'. Use text, a number, a date or a URL.",
+                        nameof(examples));
+                }
+            }
+        }
+    }
+
+    private static bool IsList(object? value) => value is IEnumerable and not string;
+
+    private static object?[] GetExampleValues(object? value) =>
+        IsList(value) ? ((IEnumerable)value!).Cast<object?>().ToArray() : new[] { value };
+
+    private static bool IsNumber(object? value) =>
+        value is int or long or decimal or double or float or short or byte or uint or ushort or sbyte or ulong;
+
+    private static bool IsWholeNumber(object value) => value is not (decimal or double or float);
+
+    private static List<ExampleMatch> FindExampleMatches(HtmlDomIndex index, string name, object example, Uri? baseUri) {
+        // A list is located by its first value; the remaining values are checked when the field rule is evaluated.
+        object value = GetExampleValues(example)[0]!;
+        List<ExampleMatch> matches = IsNumber(value) ? FindNumberMatches(index, value)
+            : value is DateTime or DateTimeOffset ? FindDateMatches(index, value)
+            : FindTextMatches(index, FormatExampleText(value), baseUri);
+        if (matches.Count == 0) {
+            throw new InvalidOperationException(
+                $"The example value '{Convert.ToString(value, CultureInfo.InvariantCulture)}' for '{name}' is not on the page. "
+                + "If a browser shows it, the page may add it with scripts; read the rendered page instead.");
+        }
+
+        return matches;
+    }
+
+    private static string FormatExampleText(object value) =>
+        NormalizeWhitespace(value is Uri uri ? uri.OriginalString : (string)value);
+
+    private static List<ExampleMatch> FindTextMatches(HtmlDomIndex index, string text, Uri? baseUri) {
+        foreach (StringComparison comparison in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase }) {
+            List<ExampleMatch> matches = new();
+            foreach (IElement element in GetLearnableElements(index)) {
+                if (matches.Count >= MaximumExampleMatches) break;
+                if (index.GetText(element).Equals(text, comparison)) {
+                    matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition()));
+                } else if (element.Children.Length > 0 && NormalizeWhitespace(GetOwnText(element)).Equals(text, comparison)) {
+                    matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition(), "::text"));
+                }
+
+                foreach (IAttr attribute in GetLearnableAttributes(element)) {
+                    bool isUrl = IsUriAttribute(attribute.Name);
+                    if (NormalizeWhitespace(attribute.Value).Equals(text, comparison)) {
+                        matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition { Attribute = attribute.Name }));
+                    } else if (isUrl && baseUri != null && ResolveUrl(attribute.Value, baseUri).Equals(text, comparison)) {
+                        matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition { Attribute = attribute.Name, ResolveUrl = true }));
+                    }
+                }
+            }
+
+            if (matches.Count > 0) return matches;
+        }
+
+        return FindSurroundedTextMatches(index, text);
+    }
+
+    // "by Albert Einstein (about)" teaches the fixed words around the value.
+    private static List<ExampleMatch> FindSurroundedTextMatches(HtmlDomIndex index, string text) {
+        List<ExampleMatch> matches = new();
+        foreach (IElement element in GetLearnableElements(index)) {
+            if (matches.Count >= MaximumExampleMatches) break;
+            string content = index.GetText(element);
+            int start = content.IndexOf(text, StringComparison.Ordinal);
+            if (start < 0
+                || content.Length - text.Length > MaximumContextLength
+                || element.Children.Any(child => index.GetText(child).IndexOf(text, StringComparison.Ordinal) >= 0)) {
+                continue;
+            }
+
+            string before = content.Substring(0, start);
+            string after = content.Substring(start + text.Length);
+            if ((before.Length > 0 && char.IsLetterOrDigit(before[before.Length - 1]))
+                || (after.Length > 0 && char.IsLetterOrDigit(after[0]))) {
+                continue;
+            }
+
+            matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition {
+                Pattern = "^" + Regex.Escape(before) + "(.+?)" + Regex.Escape(after) + "$"
+            }));
+        }
+
+        return matches;
+    }
+
+    private static List<ExampleMatch> FindNumberMatches(HtmlDomIndex index, object value) {
+        decimal expected = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+        List<ExampleMatch> matches = new();
+        foreach (IElement element in GetLearnableElements(index)) {
+            if (matches.Count >= MaximumExampleMatches) break;
+            string text = index.GetText(element);
+            // A parent repeats its child's text, so the innermost element is the one worth learning.
+            if (text.Length <= MaximumNumberTextLength
+                && !element.Children.Any(child => ContainsNumber(index.GetText(child), expected))) {
+                AddNumberMatches(matches, element, null, text, expected, value);
+            }
+
+            foreach (IAttr attribute in GetLearnableAttributes(element)) {
+                if (attribute.Value.Length <= 32) AddNumberMatches(matches, element, attribute.Name, attribute.Value, expected, value);
+            }
+        }
+
+        return matches;
+    }
+
+    private static bool ContainsNumber(string text, decimal expected) =>
+        text.Length <= MaximumNumberTextLength
+        && NumberCultures.Any(culture => TryReadNumber(text, culture, out decimal number) && number == expected);
+
+    private static bool TryReadNumber(string text, string culture, out decimal number) {
+        number = 0;
+        Match match = Regex.Match(text, NumberPattern, RegexOptions.CultureInvariant, TextPatternTimeout);
+        return match.Success && decimal.TryParse(
+            NormalizeNumberText(match.Value, CultureInfo.GetCultureInfo(culture)), NumberStyles.Number, CultureInfo.GetCultureInfo(culture), out number);
+    }
+
+    private static void AddNumberMatches(
+        List<ExampleMatch> matches, IElement element, string? attribute, string text, decimal expected, object value) {
+        foreach (string culture in NumberCultures) {
+            if (!TryReadNumber(text, culture, out decimal number) || number != expected) continue;
+            // Whole numbers stay whole when every record agrees; otherwise the decimal rule wins on coverage.
+            Type[] types = IsWholeNumber(value) ? new[] { typeof(int), typeof(long), typeof(decimal) } : new[] { typeof(decimal) };
+            matches.AddRange(types.Select(type => new ExampleMatch(element, new HtmlDomFieldDefinition {
+                Attribute = attribute,
+                DataType = type,
+                Pattern = NumberPattern,
+                Culture = culture.Length == 0 ? null : culture
+            })));
+        }
+    }
+
+    private static List<ExampleMatch> FindDateMatches(HtmlDomIndex index, object value) {
+        List<ExampleMatch> matches = new();
+        foreach (IElement element in GetLearnableElements(index)) {
+            if (matches.Count >= MaximumExampleMatches) break;
+            foreach (string? attribute in GetLearnableAttributes(element).Select(static item => (string?)item.Name).Concat(new string?[] { null })) {
+                string text = attribute == null ? index.GetText(element) : element.GetAttribute(attribute)!;
+                if (text.Length is < 6 or > 64 || !text.Any(char.IsDigit)) continue;
+                if (DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
+                        DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeUniversal, out DateTimeOffset date)
+                    && IsSameDate(value, date)) {
+                    matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition { Attribute = attribute, DataType = typeof(DateTimeOffset) }));
+                }
+            }
+        }
+
+        return matches;
+    }
+
+    // An example without a time matches any time on that day, because pages often show the day and store the time.
+    private static bool IsSameDate(object example, DateTimeOffset actual) {
+        if (example is DateTimeOffset offset) {
+            return offset == actual || (offset.TimeOfDay == TimeSpan.Zero && offset.Date == actual.Date);
+        }
+
+        DateTime date = (DateTime)example;
+        return date.TimeOfDay == TimeSpan.Zero
+            ? date.Date == actual.Date
+            : date.Kind == DateTimeKind.Local ? date.ToUniversalTime() == actual.UtcDateTime : date == actual.UtcDateTime || date == actual.DateTime;
+    }
+
+    private static IEnumerable<IElement> GetLearnableElements(HtmlDomIndex index) =>
+        index.GetDescendants(index.Document.DocumentElement)
+            .Where(static element => !UnlearnableTags.Contains(element.LocalName));
+
+    private static IEnumerable<IAttr> GetLearnableAttributes(IElement element) =>
+        element.Attributes.Where(static attribute =>
+            !string.IsNullOrWhiteSpace(attribute.Value)
+            && !attribute.Name.Equals("class", StringComparison.OrdinalIgnoreCase)
+            && !attribute.Name.Equals("style", StringComparison.OrdinalIgnoreCase)
+            && !attribute.Name.StartsWith("on", StringComparison.OrdinalIgnoreCase)
+            && SafeCssIdentifier.IsMatch(attribute.Name));
+
+    /// <summary>Smallest elements that contain at least one match for every example field.</summary>
+    private static IElement[] FindContainers(HtmlDomIndex index, IReadOnlyDictionary<string, List<ExampleMatch>> matches) {
+        List<ExampleMatch> rarest = matches.Values.OrderBy(static found => found.Count).First();
+        Dictionary<int, IElement> containers = new();
+        foreach (ExampleMatch match in rarest) {
+            for (IElement? element = match.Element; element != null; element = element.ParentElement) {
+                if (!matches.Values.All(found => found.Any(other => index.Contains(element, other.Element)))) continue;
+                if (!UnlearnableTags.Contains(element.LocalName)) containers[index.GetPosition(element)] = element;
+                break;
+            }
+        }
+
+        return containers.Values
+            .OrderBy(element => index.GetDescendants(element).Count)
+            .ThenBy(index.GetPosition)
+            .Take(MaximumContainers)
+            .ToArray();
+    }
+
+    private static IEnumerable<string> BuildItemSelectors(IElement item) {
+        string[] own = BuildLocalSelectors(item).ToArray();
+        foreach (string selector in own) yield return selector;
+        IElement? parent = item.ParentElement;
+        if (parent == null || UnlearnableTags.Contains(parent.LocalName)) yield break;
+        foreach (string parentSelector in BuildLocalSelectors(parent)) {
+            foreach (string selector in own) yield return parentSelector + " > " + selector;
+        }
+
+        // Rows sit in an anonymous tbody, so the table is what identifies them.
+        IElement? grandparent = parent.ParentElement;
+        if (grandparent == null || parent.ClassList.Length > 0 || UnlearnableTags.Contains(grandparent.LocalName)) yield break;
+        foreach (string grandparentSelector in BuildLocalSelectors(grandparent)) {
+            foreach (string selector in own) yield return $"{grandparentSelector} > {parent.LocalName} > {selector}";
+        }
+    }
+
+    private static IEnumerable<string> BuildLocalSelectors(IElement element) {
+        string[] classes = element.ClassList
+            .Where(static name => SafeCssIdentifier.IsMatch(name) && !IsUnstableClass(name))
+            .Distinct(StringComparer.Ordinal)
+            .Take(6)
+            .ToArray();
+        foreach (string name in classes) yield return element.LocalName + "." + name;
+        string complete = BuildLocalSelector(element, includeSemanticAttribute: true);
+        if (complete != element.LocalName && !(classes.Length == 1 && complete == element.LocalName + "." + classes[0])) yield return complete;
+        string? id = element.Id;
+        if (!string.IsNullOrEmpty(id) && SafeCssIdentifier.IsMatch(id!) && !HtmlElementFingerprint.GeneratedValue.IsMatch(id!)) {
+            yield return element.LocalName + "#" + id;
+        }
+
+        yield return element.LocalName;
+    }
+
+    private static LearnedCandidate? EvaluateItemSelector(
+        HtmlDomIndex index, string selector, IElement item, int climb,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> examples,
+        IReadOnlyList<Dictionary<string, List<ExampleMatch>>> matches, Uri? baseUri, double scoreToBeat = 0) {
+        IReadOnlyList<IElement>? items = index.Select(index.Document.DocumentElement, selector);
+        if (items == null || items.Count == 0) return null;
+        // More records are better evidence, but only while they still have the example's fields.
+        double evidence = items.Count == 1 ? 0.4 : 1 - (0.5 / (items.Count + 1));
+        if (evidence <= scoreToBeat) return null;
+
+        IElement[] exampleItems = new IElement[examples.Count];
+        exampleItems[0] = item;
+        for (int example = 1; example < examples.Count; example++) {
+            IElement? found = items.FirstOrDefault(candidate => candidate != item
+                && matches[example].Values.All(field => field.Any(match => index.Contains(candidate, match.Element))));
+            if (found == null) return null;
+            exampleItems[example] = found;
+        }
+
+        IElement[] sample = SampleItems(items, exampleItems);
+        List<LearnedRule> rules = new();
+        foreach (string name in examples[0].Keys) {
+            LearnedRule? rule = FindBestRule(index, name, exampleItems, sample, examples, matches[0][name], baseUri);
+            if (rule == null) return null;
+            rules.Add(rule);
+        }
+
+        double coverage = rules.Average(static rule => rule.Coverage);
+        double score = rules.Average(static rule => rule.Coverage * (0.7 + (0.3 * rule.Resemblance))) * evidence;
+        if (HasNestedItems(index, items)) score *= 0.5;
+        // Records of one list sit at the same depth under the same tags; unrelated elements with that selector rarely do.
+        score *= 0.5 + (0.5 * sample.Count(candidate => index.HasSameTagPath(candidate, item)) / sample.Length);
+        score *= 0.75 + (0.25 * sample.Count(candidate => SharesClass(candidate, item)) / sample.Length);
+        score -= (0.001 * climb) + GetSelectorPenalty(selector);
+        return new LearnedCandidate(selector, items.Count, coverage, score, rules.OrderBy(static rule => rule.Position).ToArray(), item);
+    }
+
+    private static IElement[] SampleItems(IReadOnlyList<IElement> items, IElement[] exampleItems) {
+        if (items.Count <= CoverageSampleSize) return items.ToArray();
+        return Enumerable.Range(0, CoverageSampleSize)
+            .Select(position => items[(int)((long)position * items.Count / CoverageSampleSize)])
+            .Concat(exampleItems)
+            .Distinct()
+            .ToArray();
+    }
+
+    private static bool HasNestedItems(HtmlDomIndex index, IReadOnlyList<IElement> items) {
+        for (int position = 1; position < items.Count; position++) {
+            if (index.Contains(items[position - 1], items[position])) return true;
+        }
+
+        return false;
+    }
+
+    private static LearnedRule? FindBestRule(
+        HtmlDomIndex index, string name, IElement[] exampleItems, IElement[] sample,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> examples, List<ExampleMatch> matches, Uri? baseUri) {
+        bool all = IsList(examples[0][name]);
+        LearnedRule? best = null;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (ExampleMatch match in matches.Where(match => index.Contains(exampleItems[0], match.Element))) {
+            foreach (string selector in BuildFieldSelectors(index, exampleItems[0], match.Element)) {
+                // Otherwise the rule reads the example through a later match, and a missing value would return its neighbour.
+                if (!all && selector.Length > 0 && !ReferenceEquals(index.First(exampleItems[0], selector), match.Element)) continue;
+                HtmlDomFieldDefinition definition = match.Definition.Clone();
+                definition.Selector = selector + match.Suffix;
+                definition.All = all;
+                if (!seen.Add(string.Join("\n", definition.Selector, definition.Attribute, definition.DataType?.Name, definition.Culture, definition.Pattern, definition.ResolveUrl))) {
+                    continue;
+                }
+
+                if (!ReadsExamples(index, definition, name, exampleItems, examples, baseUri)) continue;
+                int read = 0;
+                int truncated = 0;
+                double resemblance = 0;
+                int examplesRead = definition.All ? ((object?[])ReadLearnedValue(index, exampleItems[0], definition, name, baseUri)!).Length : 1;
+                foreach (IElement item in sample) {
+                    object? value = ReadLearnedValue(index, item, definition, name, baseUri);
+                    if (value == null || (value is string text && text.Length == 0) || (value is object?[] list && list.Length == 0)) continue;
+                    read++;
+                    resemblance += GetResemblance(index, item, selector, match.Element);
+                    if (value is string shown && (shown.EndsWith("...", StringComparison.Ordinal) || shown.EndsWith("\u2026", StringComparison.Ordinal))) truncated++;
+                }
+
+                double coverage = (double)read / sample.Length;
+                resemblance = read == 0 ? 0 : resemblance / read;
+                // A list rule that also reads other values from the example record is the wrong rule, however often it matches.
+                // Lists often shorten visible titles and keep the full text in an attribute.
+                double score = coverage - (definition.All ? (double)(examplesRead - GetExampleValues(examples[0][name]).Length) / examplesRead : 0)
+                    - (0.1 * (1 - resemblance))
+                    - (0.1 * truncated / sample.Length) - GetSelectorPenalty(definition.Selector)
+                    - (definition.Attribute != null && !IsUriAttribute(definition.Attribute) ? 0.001 : 0)
+                    - (definition.DataType == typeof(long) ? 0.0001 : definition.DataType == typeof(decimal) ? 0.0002 : 0);
+                if (best == null || score > best.Score) {
+                    best = new LearnedRule(name, definition, coverage, resemblance, score, index.GetPosition(match.Element));
+                }
+            }
+        }
+
+        return best;
+    }
+
+    // A selector such as "a" reads something from most records; the same place in the markup shows it is the same field.
+    private static double GetResemblance(HtmlDomIndex index, IElement item, string selector, IElement example) {
+        IElement? element = selector.Length == 0 ? item : index.First(item, selector);
+        if (element == null) return 0;
+        return (index.HasSameTagPath(element, example) ? 0.5 : 0) + (SharesClass(element, example) ? 0.5 : 0);
+    }
+
+    private static bool SharesClass(IElement element, IElement example) =>
+        example.ClassList.Length == 0 ? element.ClassList.Length == 0 : example.ClassList.Any(element.ClassList.Contains);
+
+    private static IEnumerable<string> BuildFieldSelectors(HtmlDomIndex index, IElement item, IElement element) {
+        if (ReferenceEquals(item, element)) {
+            yield return string.Empty;
+            yield break;
+        }
+
+        string[] own = BuildLocalSelectors(element).ToArray();
+        foreach (string selector in own) yield return selector;
+        IElement? parent = element.ParentElement;
+        if (parent != null && !ReferenceEquals(parent, item)) {
+            foreach (string parentSelector in BuildLocalSelectors(parent)) {
+                foreach (string selector in own) yield return parentSelector + " > " + selector;
+            }
+        }
+
+        int position = index.GetPositionOfType(element);
+        if (position > 0) yield return $"{element.LocalName}:nth-of-type({position})";
+        string? path = BuildPositionalSelector(item, element, index);
+        if (path != null) yield return path;
+    }
+
+    // Small enough to only separate selectors that read the same records.
+    private static double GetSelectorPenalty(string selector) {
+        double penalty = selector.Length * 0.00002;
+        string target = selector.Split(' ').Last();
+        if (target.Length > 0 && target.IndexOfAny(SelectorQualifiers) < 0) penalty += 0.003;
+        if (selector.IndexOf('#') >= 0) penalty += 0.002;
+        if (selector.IndexOf(":nth-of-type", StringComparison.Ordinal) >= 0) penalty += 0.004;
+        if (selector.Split('.').Skip(1).Any(static part => GeneratedClass.IsMatch(part.Split(' ', ':', '[', '#')[0]))) penalty += 0.006;
+        return penalty;
+    }
+
+    private static bool ReadsExamples(
+        HtmlDomIndex index, HtmlDomFieldDefinition definition, string name, IElement[] exampleItems,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> examples, Uri? baseUri) {
+        for (int example = 0; example < examples.Count; example++) {
+            object? expected = examples[example]
+                .Where(field => field.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+                .Select(static field => field.Value)
+                .FirstOrDefault();
+            if (expected == null) continue;
+            object? actual = ReadLearnedValue(index, exampleItems[example], definition, name, baseUri);
+            object?[] actualValues = definition.All ? actual as object?[] ?? Array.Empty<object?>() : new[] { actual };
+            if (!GetExampleValues(expected).All(value => actualValues.Any(item => IsExampleValue(value!, item)))) return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsExampleValue(object expected, object? actual) {
+        if (actual == null) return false;
+        if (IsNumber(expected)) {
+            return IsNumber(actual)
+                && Convert.ToDecimal(expected, CultureInfo.InvariantCulture) == Convert.ToDecimal(actual, CultureInfo.InvariantCulture);
+        }
+
+        if (expected is DateTime or DateTimeOffset) return actual is DateTimeOffset date && IsSameDate(expected, date);
+        return NormalizeWhitespace(actual.ToString()).Equals(FormatExampleText(expected), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static object? ReadLearnedValue(HtmlDomIndex index, IElement item, HtmlDomFieldDefinition definition, string name, Uri? baseUri) {
+        try {
+            return ConvertFieldValues(ReadFieldValues(item, definition, name, baseUri, out _, index), definition, name, 0);
+        } catch (Exception exception) when (exception is FormatException or ArgumentException) {
+            return null;
+        }
+    }
+
+    // Header and separator rows share the record's tag but none of its fields.
+    private static LearnedCandidate ExcludeEmptyItems(
+        HtmlDomIndex index, LearnedCandidate best, IReadOnlyList<IReadOnlyDictionary<string, object?>> examples,
+        IReadOnlyList<Dictionary<string, List<ExampleMatch>>> matches, Uri? baseUri) {
+        if (best.Coverage >= 1) return best;
+        LearnedCandidate result = best;
+        foreach (LearnedRule rule in best.Rules.OrderByDescending(static rule => rule.Coverage)) {
+            string fieldSelector = Regex.Replace(rule.Definition.Selector, "::text$", string.Empty);
+            if (fieldSelector.Length == 0) continue;
+            LearnedCandidate? refined = EvaluateItemSelector(
+                index, $"{best.Selector}:has({fieldSelector})", best.ExampleItem, 0, examples, matches, baseUri);
+            if (refined != null && refined.Count > 1 && refined.Coverage > result.Coverage + 0.0001
+                && KeepsEveryRecord(index, best, refined.Selector, baseUri)) {
+                result = refined;
+            }
+        }
+
+        return result;
+    }
+
+    // A dropped element may have a stray value, such as a link in a header cell, but not most of a record.
+    private static bool KeepsEveryRecord(HtmlDomIndex index, LearnedCandidate best, string refinedSelector, Uri? baseUri) =>
+        index.Select(index.Document.DocumentElement, best.Selector)!
+            .Where(item => !index.Matches(item, refinedSelector))
+            .All(item => 2 * best.Rules.Count(rule => ReadLearnedValue(index, item, rule.Definition, rule.Name, baseUri)
+                is not (null or "" or object?[] { Length: 0 })) < best.Rules.Length);
+
+    private static HtmlLearnedExtraction DescribeLearned(LearnedCandidate best, Uri? baseUri, HtmlDomCommandSource? commandSource) {
+        List<string> warnings = new();
+        if (best.Count == 1) {
+            warnings.Add("Only the example record was found. The other records may use different markup; add a second example to connect them.");
+        }
+
+        HtmlLearnedField[] fields = best.Rules.Select(static rule => new HtmlLearnedField {
+            Name = rule.Name,
+            Definition = rule.Definition,
+            CoveragePercent = (int)Math.Round(rule.Coverage * 100)
+        }).ToArray();
+        foreach (HtmlLearnedField field in fields.Where(static field => field.CoveragePercent < 50)) {
+            warnings.Add($"Only {field.CoveragePercent}% of the records have '{field.Name}'.");
+        }
+
+        foreach (IGrouping<string, HtmlLearnedField> shared in fields
+            .GroupBy(static field => field.Definition.Selector + "\n" + field.Definition.Attribute)
+            .Where(static group => group.Count() > 1)) {
+            warnings.Add($"{string.Join(" and ", shared.Select(static field => $"'{field.Name}'"))} read the same place because the example "
+                + "shows the same value. Add a second example record where they differ.");
+        }
+
+        Dictionary<string, HtmlDomFieldDefinition> properties = new(StringComparer.OrdinalIgnoreCase);
+        foreach (HtmlLearnedField field in fields) properties[field.Name] = field.Definition;
+        return new HtmlLearnedExtraction {
+            ItemSelector = best.Selector,
+            ItemCount = best.Count,
+            Confidence = best.Count >= 3 && best.Coverage >= 0.9 && fields.Length > 1 ? "High" : best.Count >= 2 && best.Coverage >= 0.6 ? "Medium" : "Low",
+            Fields = fields,
+            Properties = properties,
+            BaseUri = baseUri,
+            Warnings = warnings,
+            SuggestedCommand = BuildLearnedCommand(best.Selector, fields, commandSource ?? new HtmlDomCommandSource { BaseUri = baseUri })
+        };
+    }
+
+    private static string BuildLearnedCommand(string itemSelector, IEnumerable<HtmlLearnedField> fields, HtmlDomCommandSource source) {
+        StringBuilder builder = new();
+        builder.Append("Select-HtmlData ").Append(BuildCommandSource(source).Command)
+            .Append(" -ItemSelector '").Append(EscapePowerShellSingleQuotedString(itemSelector)).AppendLine("' -Property ([ordered]@{");
+        foreach (HtmlLearnedField field in fields) {
+            HtmlDomFieldDefinition definition = field.Definition;
+            List<string> parts = new() { $"Selector = '{EscapePowerShellSingleQuotedString(definition.Selector)}'" };
+            if (definition.Selector.Length == 0) parts.Add("Self = $true");
+            if (definition.Attribute != null) parts.Add($"Attribute = '{EscapePowerShellSingleQuotedString(definition.Attribute)}'");
+            if (definition.ResolveUrl) parts.Add("ResolveUrl = $true");
+            if (definition.All) parts.Add("All = $true");
+            if (definition.Pattern != null) parts.Add($"Pattern = '{EscapePowerShellSingleQuotedString(definition.Pattern)}'");
+            if (definition.DataType != null) parts.Add($"DataType = [{GetPowerShellTypeName(definition.DataType)}]");
+            if (definition.Culture != null) parts.Add($"Culture = '{definition.Culture}'");
+            builder.Append("    '").Append(EscapePowerShellSingleQuotedString(field.Name)).Append("' = ")
+                .AppendLine(parts.Count == 1 ? parts[0].Substring("Selector = ".Length) : "@{ " + string.Join("; ", parts) + " }");
+        }
+
+        return builder.Append("})").ToString();
+    }
+
+    private static string GetPowerShellTypeName(Type type) =>
+        type == typeof(int) ? "int" : type == typeof(long) ? "long" : type == typeof(decimal) ? "decimal" : type.Name;
+
+    private sealed class ExampleMatch {
+        internal ExampleMatch(IElement element, HtmlDomFieldDefinition definition, string suffix = "") {
+            Element = element;
+            Definition = definition;
+            Suffix = suffix;
+        }
+
+        internal IElement Element { get; }
+        internal HtmlDomFieldDefinition Definition { get; }
+        internal string Suffix { get; }
+    }
+
+    private sealed class LearnedRule {
+        internal LearnedRule(string name, HtmlDomFieldDefinition definition, double coverage, double resemblance, double score, int position) {
+            Name = name;
+            Definition = definition;
+            Coverage = coverage;
+            Resemblance = resemblance;
+            Score = score;
+            Position = position;
+        }
+
+        internal string Name { get; }
+        internal HtmlDomFieldDefinition Definition { get; }
+        internal double Coverage { get; }
+        internal double Resemblance { get; }
+        internal double Score { get; }
+        internal int Position { get; }
+    }
+
+    private sealed class LearnedCandidate {
+        internal LearnedCandidate(string selector, int count, double coverage, double score, LearnedRule[] rules, IElement exampleItem) {
+            Selector = selector;
+            Count = count;
+            Coverage = coverage;
+            Score = score;
+            Rules = rules;
+            ExampleItem = exampleItem;
+        }
+
+        internal string Selector { get; }
+        internal int Count { get; }
+        internal double Coverage { get; }
+        internal double Score { get; }
+        internal LearnedRule[] Rules { get; }
+        internal IElement ExampleItem { get; }
+    }
+}

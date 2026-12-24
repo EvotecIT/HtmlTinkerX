@@ -21,7 +21,7 @@ internal sealed class HtmlDomRecipeFieldConverter : JsonConverter<HtmlDomFieldDe
         return new HtmlDomFieldDefinition {
             Selector = saved.Selector, Attribute = saved.Attribute, ValueKind = saved.ValueKind,
             DataType = saved.DataType == null ? null : ResolveType(saved.DataType), Culture = saved.Culture,
-            TreatEmptyAsMissing = saved.TreatEmptyAsMissing, All = saved.All, Required = saved.Required,
+            Pattern = saved.Pattern, TreatEmptyAsMissing = saved.TreatEmptyAsMissing, All = saved.All, Required = saved.Required,
             DefaultValue = saved.DefaultValue == null ? null : RestoreDefault(saved.DefaultValue, saved.DefaultValueType ?? "String"),
             ResolveUrl = saved.ResolveUrl, MinimumValueCount = saved.MinimumValueCount, MaximumValueCount = saved.MaximumValueCount
         };
@@ -31,7 +31,7 @@ internal sealed class HtmlDomRecipeFieldConverter : JsonConverter<HtmlDomFieldDe
         JsonSerializer.Serialize(writer, new FieldRecipe {
             Selector = value.Selector, Attribute = value.Attribute, ValueKind = value.ValueKind,
             DataType = value.DataType == null ? null : GetTypeName(value.DataType), Culture = value.Culture,
-            TreatEmptyAsMissing = value.TreatEmptyAsMissing, All = value.All, Required = value.Required,
+            Pattern = value.Pattern, TreatEmptyAsMissing = value.TreatEmptyAsMissing, All = value.All, Required = value.Required,
             DefaultValueType = value.DefaultValue == null ? null : GetTypeName(value.DefaultValue.GetType()),
             DefaultValue = value.DefaultValue == null ? null : SaveDefault(value.DefaultValue),
             ResolveUrl = value.ResolveUrl, MinimumValueCount = value.MinimumValueCount, MaximumValueCount = value.MaximumValueCount
@@ -112,6 +112,8 @@ internal sealed class HtmlDomRecipeFieldConverter : JsonConverter<HtmlDomFieldDe
         public string ValueKind { get; set; } = "Text";
         public string? DataType { get; set; }
         public string? Culture { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Pattern { get; set; }
         public bool TreatEmptyAsMissing { get; set; }
         public bool All { get; set; }
         public bool Required { get; set; }

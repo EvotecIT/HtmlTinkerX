@@ -1,0 +1,131 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
+namespace HtmlTinkerX.Tests;
+
+public class HtmlDomLearningTests {
+    private static readonly Uri BaseUri = new("https://shop.example/list/");
+
+    private const string Products = """
+        <nav><ul><li><a href="/a">Blue lamp</a></li><li><a href="/b">Help</a></li></ul></nav>
+        <div class="grid">
+          <div class="card featured"><h3><a href="p/1" title="Blue lamp with shade">Blue lamp ...</a></h3><span class="price">$1,012.50</span>
+            <a class="tag">home</a><a class="tag">light</a><a class="more">All details</a></div>
+          <div class="card"><h3><a href="p/2" title="Desk">Desk</a></h3><span class="price">$80.00</span>
+            <a class="tag">office</a><a class="more">All details</a></div>
+          <div class="card"><h3><a href="p/3" title="Comfortable chair">Comfortable ...</a></h3><span class="price">Sold out</span>
+            <a class="tag">office</a><a class="tag">seat</a><a class="tag">sale</a><a class="more">All details</a></div>
+          <div class="card"><h3><a href="p/4" title="Rug">Rug</a></h3><span class="price">$45</span><a class="more">All details</a></div>
+        </div>
+        """;
+
+    private static Dictionary<string, object?> Example(params (string Name, object? Value)[] fields) =>
+        fields.ToDictionary(static field => field.Name, static field => field.Value);
+
+    private static HtmlDomExtractionReport Extract(string html, HtmlLearnedExtraction learned) =>
+        HtmlDomExtraction.ExtractReport(html, learned.ItemSelector, learned.Properties, baseUri: learned.BaseUri);
+
+    [Fact]
+    public void LearnFromExample_ReturnsEverySimilarRecordWithTypedValues() {
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(Products, Example(
+            ("Price", 1012.5m), ("Title", "Blue lamp with shade"), ("Link", "https://shop.example/list/p/1"), ("Tags", new[] { "home", "light" })), BaseUri);
+
+        HtmlDomExtractionReport report = Extract(Products, learned);
+
+        Assert.True(report.IsValid);
+        Assert.Equal(new object?[] { "Blue lamp with shade", "Desk", "Comfortable chair", "Rug" }, report.Records.Select(static record => record.Values["Title"]));
+        Assert.Equal(new object?[] { 1012.5m, 80m, null, 45m }, report.Records.Select(static record => record.Values["Price"]));
+        Assert.Equal("https://shop.example/list/p/4", report.Records[3].Values["Link"]);
+        Assert.Equal(new[] { 2, 1, 3, 0 }, report.Records.Select(static record => ((object?[])record.Values["Tags"]!).Length));
+    }
+
+    [Theory]
+    [InlineData("€1.234,50", "€7,25")]
+    [InlineData("1 234,50 zł", "7,25 zł")]
+    [InlineData("CHF 1’234.50", "CHF 7.25")]
+    [InlineData("1,234.50 USD", "7.25 USD")]
+    public void LearnFromExample_WorksOutTheNumberNotationFromTheExample(string first, string second) {
+        string html = $"<ul><li class='row'><b>One</b><i>{first}</i></li><li class='row'><b>Two</b><i>{second}</i></li></ul>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "One"), ("Price", 1234.5)));
+
+        Assert.Equal(new object?[] { 1234.5m, 7.25m }, Extract(html, learned).Records.Select(static record => record.Values["Price"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_KeepsTableColumnsApartAndLeavesOutHeaderRows() {
+        const string html = """
+            <table><tr><th>Country</th><th>2022</th><th>2023</th></tr>
+            <tr><td>India</td><td>1,425</td><td>1,438</td></tr>
+            <tr><td>China</td><td>n/a</td><td>1,422</td></tr>
+            <tr><td>Poland</td><td>39</td><td>38</td></tr></table>
+            """;
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "India"), ("Before", 1425), ("After", 1438)));
+        IReadOnlyList<HtmlDomExtractionRecord> records = Extract(html, learned).Records;
+
+        Assert.Equal(new object?[] { "India", "China", "Poland" }, records.Select(static record => record.Values["Name"]));
+        // The missing value stays missing instead of returning the next column.
+        Assert.Equal(new object?[] { 1425, null, 39 }, records.Select(static record => record.Values["Before"]));
+        Assert.Equal(new object?[] { 1438, 1422, 38 }, records.Select(static record => record.Values["After"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_ReadsAValueInsideFixedWords() {
+        const string html = "<p class='by'>Posted by Ada (author)</p><p class='by'>Posted by Grace (author)</p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Author", "Ada")));
+
+        Assert.Equal(new object?[] { "Ada", "Grace" }, Extract(html, learned).Records.Select(static record => record.Values["Author"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_MatchesADateShownAsADay() {
+        const string html = "<li><time datetime='2026-05-02T10:30:00Z'>2 May</time></li><li><time datetime='2026-06-03T08:00:00Z'>3 June</time></li>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Date", new DateTime(2026, 5, 2))));
+
+        Assert.Equal(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero), Extract(html, learned).Records[1].Values["Date"]);
+    }
+
+    [Fact]
+    public void LearnFromExample_SecondExampleSeparatesFieldsThatShareAValue() {
+        const string html = """
+            <table><tr><td>Ada</td><td>1</td><td>1</td></tr><tr><td>Grace</td><td>3</td><td>5</td></tr><tr><td>Edsger</td><td>2</td><td>8</td></tr></table>
+            """;
+        Dictionary<string, object?> ada = Example(("Name", "Ada"), ("Wins", 1), ("Losses", 1));
+
+        Assert.Contains(HtmlDomExtraction.LearnFromExample(html, ada).Warnings, static warning => warning.Contains("'Wins' and 'Losses'"));
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, new[] { ada, Example(("Name", "Grace"), ("Wins", 3), ("Losses", 5)) });
+
+        Assert.Empty(learned.Warnings);
+        HtmlDomExtractionRecord edsger = Extract(html, learned).Records[2];
+        Assert.Equal(2, edsger.Values["Wins"]);
+        Assert.Equal(8, edsger.Values["Losses"]);
+    }
+
+    [Fact]
+    public void LearnFromExample_NamesTheFieldThatIsNotOnThePage() {
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+            HtmlDomExtraction.LearnFromExample(Products, Example(("Title", "Desk"), ("Stock", "17 left"))));
+
+        Assert.Contains("'17 left' for 'Stock'", exception.Message);
+    }
+
+    [Fact]
+    public void LearnedRules_SurviveASavedRecipeAndReadNewContent() {
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(Products, Example(("Title", "Desk"), ("Price", 80)), BaseUri);
+        string saved = HtmlBrowserlessExtraction.SerializeRecipe(
+            HtmlBrowserlessExtraction.CreateDomRecipe(learned.ItemSelector, learned.Properties, baseUri: learned.BaseUri));
+
+        HtmlBrowserlessExtractionResult result = HtmlBrowserlessExtraction.ExtractDomRecipe(
+            HtmlBrowserlessExtraction.DeserializeRecipe(saved),
+            "<div class='grid'><div class='card'><h3><a href='p/9' title='Sofa'>Sofa</a></h3><span class='price'>$2,300.99</span></div></div>");
+
+        HtmlDomExtractionRecord record = Assert.Single(result.DomReport!.Records);
+        Assert.Equal("Sofa", record.Values["Title"]);
+        Assert.Equal(2300.99m, record.Values["Price"]);
+    }
+}

@@ -143,8 +143,9 @@ public static partial class HtmlDomExtraction {
         return 5;
     }
 
+    // PowerShell also ends a single-quoted string at the typographic quotes U+2018 to U+201B, and page content can contain them.
     private static string EscapePowerShellSingleQuotedString(string value) =>
-        (value ?? string.Empty).Replace("'", "''");
+        Regex.Replace(value ?? string.Empty, "['\u2018-\u201B]", "$0$0");
 
     private sealed class SuggestedCommandBuildResult {
         internal string Command { get; set; } = string.Empty;

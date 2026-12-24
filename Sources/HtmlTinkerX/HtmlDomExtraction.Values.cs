@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace HtmlTinkerX;
 
@@ -26,6 +27,21 @@ public static partial class HtmlDomExtraction {
             : ConvertFieldValue(values[0], definition, propertyName, itemIndex);
     }
 
+    private static object? ApplyFieldPattern(object? value, HtmlDomFieldDefinition definition) {
+        if (value is not string text || string.IsNullOrEmpty(definition.Pattern)) return value;
+        Match match = Regex.Match(text, definition.Pattern!, RegexOptions.CultureInvariant, TextPatternTimeout);
+        return match.Success ? match.Groups[match.Groups.Count > 1 ? 1 : 0].Value : null;
+    }
+
+    // Pages use a typographic minus, and spaces or apostrophes that differ from the culture's own group separator.
+    private static string NormalizeNumberText(string text, CultureInfo culture) {
+        string number = text.Trim().Replace('\u2212', '-');
+        return culture.NumberFormat.NumberDecimalSeparator is "." or ","
+            ? number.Replace(" ", string.Empty).Replace("\u00A0", string.Empty).Replace("\u202F", string.Empty)
+                .Replace("'", string.Empty).Replace("\u2019", string.Empty)
+            : number;
+    }
+
     private static HtmlDomFieldStatus? GetFieldCountViolation(int count, HtmlDomFieldDefinition definition) =>
         definition.Required && count == 0 ? HtmlDomFieldStatus.RequiredMissing
         : definition.MinimumValueCount.HasValue && count < definition.MinimumValueCount.Value ? HtmlDomFieldStatus.TooFewValues
@@ -44,6 +60,15 @@ public static partial class HtmlDomExtraction {
             && !string.Equals(definition.ValueKind, "Html", StringComparison.OrdinalIgnoreCase)) {
             throw new ArgumentException($"Property '{propertyName}' must use Text or Html as its value kind.", nameof(definition.ValueKind));
         }
+        if (!string.IsNullOrEmpty(definition.Pattern)) {
+            try {
+                _ = new Regex(definition.Pattern, RegexOptions.CultureInvariant);
+            } catch (ArgumentException exception) {
+                throw new ArgumentException(
+                    $"Property '{propertyName}' has an invalid pattern: {exception.Message}", nameof(definition.Pattern), exception);
+            }
+        }
+
         Type? type = GetFieldDataType(definition);
         if (type != null && type != typeof(string) && type != typeof(int) && type != typeof(long)
             && type != typeof(decimal) && type != typeof(bool) && type != typeof(DateTimeOffset)
@@ -82,6 +107,15 @@ public static partial class HtmlDomExtraction {
         string text = Convert.ToString(value, culture) ?? string.Empty;
         if (type == typeof(string)) {
             return text;
+        }
+
+        // A pattern has already isolated the number, so its grouping can be normalized without changing strict fields.
+        if (!string.IsNullOrEmpty(definition.Pattern) && (type == typeof(int) || type == typeof(long) || type == typeof(decimal))) {
+            text = NormalizeNumberText(text, culture);
+            if (type != typeof(decimal)
+                && decimal.TryParse(text, NumberStyles.Number, culture, out decimal whole) && decimal.Truncate(whole) == whole) {
+                text = whole.ToString("0", culture);
+            }
         }
 
         if (type == typeof(int) && int.TryParse(text, NumberStyles.Integer, culture, out int integer)) {

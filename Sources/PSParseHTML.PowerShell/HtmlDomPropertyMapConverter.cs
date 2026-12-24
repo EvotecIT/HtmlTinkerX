@@ -35,6 +35,27 @@ internal static class HtmlDomPropertyMapConverter {
         return definitions;
     }
 
+    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> ConvertExamples(IDictionary[] examples) {
+        List<IReadOnlyDictionary<string, object?>> records = new(examples.Length);
+        foreach (IDictionary example in examples) {
+            Dictionary<string, object?> record = new(StringComparer.OrdinalIgnoreCase);
+            foreach (DictionaryEntry entry in example) {
+                object? value = entry.Value == null ? null : HtmlPipelineInput.Unwrap(entry.Value);
+                if (value is IEnumerable list and not string) {
+                    List<object?> values = new();
+                    foreach (object? item in list) values.Add(item == null ? null : HtmlPipelineInput.Unwrap(item));
+                    value = values.ToArray();
+                }
+
+                record[entry.Key.ToString() ?? string.Empty] = value;
+            }
+
+            records.Add(record);
+        }
+
+        return records;
+    }
+
     private static HtmlDomFieldDefinition ConvertDefinition(string propertyName, IDictionary map) {
         HtmlDomFieldDefinition definition = new() {
             Selector = GetString(map, "Selector") ?? string.Empty,
@@ -42,6 +63,7 @@ internal static class HtmlDomPropertyMapConverter {
             ValueKind = GetString(map, "ValueKind") ?? GetString(map, "Value") ?? "Text",
             DataType = GetDataType(map, propertyName),
             Culture = GetString(map, "Culture"),
+            Pattern = GetString(map, "Pattern"),
             TreatEmptyAsMissing = GetBoolean(map, "TreatEmptyAsMissing"),
             MinimumValueCount = GetCount(map, "MinimumValueCount", propertyName),
             MaximumValueCount = GetCount(map, "MaximumValueCount", propertyName),

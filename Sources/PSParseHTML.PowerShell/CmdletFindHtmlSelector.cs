@@ -17,8 +17,12 @@ namespace PSParseHTML.PowerShell;
 ///   <summary>Inspect the fields suggested for the highest-ranked repeated structure</summary>
 ///   <code>$candidate = Find-HtmlSelector -Content $html -Limit 1; $candidate.Fields</code>
 /// </example>
+/// <example>
+///   <summary>Learn selectors from one visible record and keep them as a recipe</summary>
+///   <code>Find-HtmlSelector -Url $url -Example @{ Title = 'Blue lamp'; Price = 12.5 } | Export-HtmlExtractionRecipe -Path .\products.json</code>
+/// </example>
 [Cmdlet(VerbsCommon.Find, "HtmlSelector", DefaultParameterSetName = ParameterSetContent)]
-[OutputType(typeof(HtmlDomSelectorCandidate))]
+[OutputType(typeof(HtmlDomSelectorCandidate), typeof(HtmlLearnedExtraction))]
 public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
     private const string ParameterSetContent = "Content";
     private const string ParameterSetFile = "File";
@@ -42,6 +46,12 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
     /// <summary>Optional visible text, URL, id, class, or attribute fragment used to focus discovery.</summary>
     [Parameter(Position = 1)]
     public string? Query { get; set; }
+
+    /// <summary>One or more records you can see on the page, as field names and values. Returns one learned item selector with
+    /// a rule for each field instead of ranked candidates.</summary>
+    [Parameter]
+    [ValidateNotNullOrEmpty]
+    public IDictionary[]? Example { get; set; }
 
     /// <summary>Base URL used to resolve relative link and image samples.</summary>
     [Parameter(ParameterSetName = ParameterSetContent)]
@@ -80,6 +90,14 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
         ValidateProxy(Proxy, ProxyCredential);
         string html = await ReadHtmlAsync().ConfigureAwait(false);
         Uri? sourceUri = ParameterSetName == ParameterSetUrl ? _effectiveUrl ?? Url : BaseUrl;
+        if (Example != null) {
+            if (!string.IsNullOrWhiteSpace(Query)) throw new PSArgumentException("Example cannot be combined with Query.");
+            HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(
+                html, HtmlDomPropertyMapConverter.ConvertExamples(Example), sourceUri, CreateCommandSource());
+            foreach (string warning in learned.Warnings) WriteWarning(warning);
+            WriteObject(learned);
+            return;
+        }
         WriteObject(
             HtmlDomExtraction.DiscoverSelectors(
                 html,

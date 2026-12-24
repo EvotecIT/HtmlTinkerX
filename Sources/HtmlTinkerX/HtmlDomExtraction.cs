@@ -293,13 +293,16 @@ public static partial class HtmlDomExtraction {
         }
 
         matchCount = matches.Count;
-        return matches
+        IEnumerable<object?> values = matches
             .Select(match => valueSelector == null
                 ? ReadElementValue(match, definition, baseUri, index)
                 : valueSelector.Read(match, definition.ResolveUrl, baseUri))
+            .Select(value => ApplyFieldPattern(value, definition))
             .Where(value => value != null
-                && (!definition.TreatEmptyAsMissing || !string.IsNullOrWhiteSpace(value as string)))
-            .ToArray();
+                && (!definition.TreatEmptyAsMissing || !string.IsNullOrWhiteSpace(value as string)));
+        // An indexed read only needs the value it returns, unless the rule also counts values.
+        bool firstOnly = index != null && !definition.All && definition.MinimumValueCount == null && definition.MaximumValueCount == null;
+        return (firstOnly ? values.Take(1) : values).ToArray();
     }
 
     private static object? ReadElementValue(
