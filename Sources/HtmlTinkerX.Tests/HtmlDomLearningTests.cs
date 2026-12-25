@@ -244,6 +244,64 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_KeepsOneRecordWhenAnOwnerLinkRepeatsItsValues() {
+        static string Package(string name, params string[] owners) => $"<li class='package'><h2>{name}</h2><p>by "
+            + string.Concat(owners.Select(owner => $"<a data-id='{name}'>{owner}</a> ")) + "</p></li>";
+        string html = "<ul>" + Package("Alpha", "ann") + Package("Beta", "bob", "eve") + Package("Gamma", "kim", "lee", "max") + "</ul>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "Alpha"), ("Owner", "ann")));
+
+        Assert.Equal(new[] { "Alpha", "Beta", "Gamma" }, Extract(html, learned).Records.Select(static record => record.Values["Name"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_StartsAListWhereTheExampleStarts() {
+        static string Card(string name, string owner, string tags) => $"<div class='card'><h3>{name}</h3><ul><li>{owner}</li></ul><ul><li>Tags</li>{tags}</ul></div>";
+        string html = Card("A", "ann", "<li><a class='tag'>x</a></li><li><a class='tag'>y</a></li><li><a class='tag'>z</a></li>")
+            + Card("B", "bob", "<li><a class='tag'>w</a></li>") + Card("C", "kim", "");
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Tags", new[] { "x", "y" })));
+
+        Assert.Equal(new[] { "x", "y", "z" }, (object?[])Extract(html, learned).Records[0].Values["Tags"]!);
+        Assert.Equal(new[] { "w" }, (object?[])Extract(html, learned).Records[1].Values["Tags"]!);
+    }
+
+    [Theory]
+    [InlineData("By: ann | Updated: 12/21/2026 | Version: 1.4", "By: bob | Updated: 1/5/2027 | Version: 2.0", 1, 5)]
+    [InlineData("Updated 21.12.2026", "Updated 05.01.2027", 1, 5)]
+    [InlineData("Posted 21/12/2026 10:30", "Posted 05/01/2027 09:15", 1, 5)]
+    [InlineData("Published December 21, 2026 by ann", "Published January 5, 2027 by bob", 1, 5)]
+    [InlineData("Dodano 21 grudnia 2026", "Dodano 5 stycznia 2027", 1, 5)]
+    [InlineData("Erstellt am 21. Dezember 2026", "Erstellt am 5. Januar 2027", 1, 5)]
+    [InlineData("Created 1 Mar 2020, updated 21 Dec 2026", "Created 2 Mar 2020, updated 5 Jan 2027", 1, 5)]
+    public void LearnFromExample_FindsDatesInsideText(string first, string second, int month, int day) {
+        string html = $"<p><b>A</b><i>{first}</i></p><p><b>B</b><i>{second}</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 12, 21))));
+
+        Assert.Equal(new DateTime(2027, month, day), ((DateTimeOffset)Extract(html, learned).Records[1].Values["Date"]!).Date);
+    }
+
+    [Fact]
+    public void LearnFromExample_LetsOtherRecordsDecideTheOrderOfAnAmbiguousDate() {
+        const string html = "<p><b>A</b><i>04/04/2026</i></p><p><b>B</b><i>25/04/2026</i></p><p><b>C</b><i>05/04/2026</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 4, 4))));
+
+        Assert.Equal(new[] { 4, 25, 5 }, Extract(html, learned).Records.Select(static record => ((DateTimeOffset)record.Values["Date"]!).Day));
+    }
+
+    [Fact]
+    public void LearnFromExample_FindsALabelledValueBetweenOtherValues() {
+        const string html = "<p><b>A</b><i>By: ann | 12 downloads | Version: 1.4.0 | MIT</i></p><p><b>B</b><i>By: bob, eve | 7 downloads | Version: 2.0.1-beta | Apache</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Version", "1.4.0"), ("Downloads", 12)));
+
+        Assert.Empty(learned.Warnings);
+        Assert.Equal(new[] { "1.4.0", "2.0.1-beta" }, Extract(html, learned).Records.Select(static record => record.Values["Version"]));
+    }
+
+    [Fact]
     public void LearnFromExample_ReadsBothValuesOfAListThatShowsOneTwice() {
         const string html = "<p><b>A</b><i class='tag'>sale</i><i class='tag'>sale</i></p><p><b>B</b><i class='tag'>new</i><i class='tag'>oak</i></p>";
 

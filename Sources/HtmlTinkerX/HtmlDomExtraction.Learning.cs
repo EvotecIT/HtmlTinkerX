@@ -19,6 +19,13 @@ public static partial class HtmlDomExtraction {
     private const int MaximumSkippedNumbers = 3;
     // Invariant 1,234.50; German 1.234,50; Polish 1 234,50; Swiss 1'234.50.
     private static readonly string[] NumberCultures = { string.Empty, "de-DE", "pl-PL", "de-CH" };
+    // A complete date with a four-digit year: 2026-12-21, 21.12.2026, 21 December 2026 or Dec 21, 2026, with or without a time.
+    private const string DatePattern =
+        @"(?<![\p{L}\d./-])(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\.? \p{L}{3,12},? \d{4}|\p{L}{3,12} \d{1,2},? \d{4})(?!\d)(?:,?[T ]\d{1,2}:\d{2}(?::\d{2})?(?: ?[AaPp][Mm])?)?";
+    // Month first, day first, and month names in the languages whose numbers are recognised.
+    private static readonly string[] DateCultures = { string.Empty, "en-GB", "de-DE", "pl-PL", "fr-FR" };
+    private const int MaximumSkippedDates = 2;
+    private static readonly char[] TextSeparators = { '|', '\u2022', '\u00B7', ';', '\u2013', '\u2014' };
     private static readonly HashSet<string> UnlearnableTags = new(StringComparer.Ordinal) {
         "html", "head", "body", "script", "style", "template", "noscript", "meta", "link", "title", "base"
     };
@@ -35,6 +42,7 @@ public static partial class HtmlDomExtraction {
     private const int CoverageSampleSize = 60;
     private const int FinalSampleSize = 2000;
     private const int MaximumContextLength = 80;
+    private const int MaximumLabelledLineLength = 240;
     private const int MaximumNumberTextLength = 120;
 
     /// <summary>
@@ -180,12 +188,18 @@ public static partial class HtmlDomExtraction {
             : FindTextMatches(index, FormatExampleText(value), baseUri);
         if (matches.Count == 0) {
             throw new InvalidOperationException(
-                $"The example value '{Convert.ToString(value, CultureInfo.InvariantCulture)}' for '{name}' is not on the page. "
+                $"The example value '{FormatExampleForMessage(value)}' for '{name}' is not on the page. "
                 + "If a browser shows it, the page may add it with scripts; read the rendered page instead.");
         }
 
         return matches;
     }
+
+    private static string FormatExampleForMessage(object? value) => value switch {
+        DateTime { TimeOfDay.Ticks: 0 } or DateTimeOffset { TimeOfDay.Ticks: 0 } => ((IFormattable)value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        DateTime or DateTimeOffset => ((IFormattable)value).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty
+    };
 
     private static string FormatExampleText(object value) =>
         NormalizeWhitespace(value is Uri uri ? uri.OriginalString : (string)value);
@@ -223,7 +237,7 @@ public static partial class HtmlDomExtraction {
             string content = index.GetText(element);
             int start = content.IndexOf(text, StringComparison.Ordinal);
             if (start < 0
-                || content.Length - text.Length > MaximumContextLength
+                || content.Length - text.Length > MaximumLabelledLineLength
                 || element.Children.Any(child => index.GetText(child).IndexOf(text, StringComparison.Ordinal) >= 0)) {
                 continue;
             }
@@ -235,12 +249,29 @@ public static partial class HtmlDomExtraction {
                 continue;
             }
 
-            matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition {
-                Pattern = "^" + Regex.Escape(before) + "(.+?)" + Regex.Escape(after) + "$"
-            }));
+            if (before.Length + after.Length <= MaximumContextLength) {
+                matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition {
+                    Pattern = "^" + Regex.Escape(before) + "(.+?)" + Regex.Escape(after) + "$"
+                }));
+            }
+
+            string? labelled = BuildLabelledPattern(before, after);
+            if (labelled != null) matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition { Pattern = labelled }));
         }
 
         return matches;
+    }
+
+    // "By: Ann | 1,200 downloads | Version: 1.4" has other values around the wanted one, so only its own part is fixed.
+    private static string? BuildLabelledPattern(string before, string after) {
+        int start = before.LastIndexOfAny(TextSeparators) + 1;
+        int end = after.IndexOfAny(TextSeparators);
+        if (start == 0 && end < 0) return null;
+        string label = before.Substring(start).TrimStart();
+        string rest = (end < 0 ? after : after.Substring(0, end)).TrimEnd();
+        if (label.Length + rest.Length > MaximumContextLength || (!label.Any(char.IsLetter) && !rest.Any(char.IsLetter))) return null;
+        string separators = "[" + string.Concat(TextSeparators) + "]";
+        return $@"(?:^|{separators})\s*{Regex.Escape(label)}([^{string.Concat(TextSeparators)}]+?){Regex.Escape(rest)}\s*(?:$|{separators})";
     }
 
     private static List<ExampleMatch> FindNumberMatches(HtmlDomIndex index, object value) {
@@ -319,9 +350,43 @@ public static partial class HtmlDomExtraction {
                     matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition { Attribute = attribute, DataType = typeof(DateTimeOffset) }));
                 }
             }
+
+            string content = index.GetText(element);
+            // A parent repeats its child's text, so the innermost element is the one worth learning.
+            if (content.Length <= MaximumNumberTextLength
+                && !element.Children.Any(child => DateCultures.Any(culture => FindDatePosition(index.GetText(child), culture, value) >= 0))) {
+                AddDateMatches(matches, element, content, value);
+            }
         }
 
         return matches;
+    }
+
+    // Finds "Last updated: 12/21/2026" and dates that are not written in the invariant order.
+    private static void AddDateMatches(List<ExampleMatch> matches, IElement element, string text, object value) {
+        foreach (string culture in DateCultures) {
+            int skipped = FindDatePosition(text, culture, value);
+            if (skipped < 0) continue;
+            matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition {
+                DataType = typeof(DateTimeOffset),
+                Pattern = skipped == 0 ? DatePattern : $"^(?:.*?(?>{DatePattern})){{{skipped}}}.*?({DatePattern})",
+                Culture = culture.Length == 0 ? null : culture
+            }));
+            // Only a date such as 04/04/2026 leaves the order open; the other records then decide.
+            DateTime date = value is DateTimeOffset offset ? offset.Date : (DateTime)value;
+            if (date.Day != date.Month) return;
+        }
+    }
+
+    private static int FindDatePosition(string text, string culture, object value) {
+        if (text.Length > MaximumNumberTextLength || !text.Any(char.IsDigit)) return -1;
+        CultureInfo format = CultureInfo.GetCultureInfo(culture);
+        return Regex.Matches(text, DatePattern, RegexOptions.CultureInvariant, TextPatternTimeout)
+            .Cast<Match>()
+            .Take(MaximumSkippedDates + 1)
+            .ToList()
+            .FindIndex(match => DateTimeOffset.TryParse(match.Value, format,
+                DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeUniversal, out DateTimeOffset date) && IsSameDate(value, date));
     }
 
     // An example without a time matches any time on that day, because pages often show the day and store the time.
@@ -543,6 +608,12 @@ public static partial class HtmlDomExtraction {
         score *= 0.5 + (0.5 * sample.Count(candidate => index.HasSameTagPath(candidate, item)) / sample.Length);
         score *= 0.75 + (0.25 * sample.Count(candidate => SharesClass(candidate, item)) / sample.Length);
         score -= (0.001 * climb) + GetSelectorPenalty(selector);
+        // An owner link can carry the package name in an attribute, while the name people see is outside of it.
+        // Such an element is a part of the record.
+        IElement[] parts = GetRecordElements(index, item, siblingSteps).ToArray();
+        score -= 0.2 * rules.Count(rule => rule.Definition.Attribute != null
+            && matches[0][rule.Name].Any(static match => match.Definition.Attribute == null)
+            && !matches[0][rule.Name].Any(match => match.Definition.Attribute == null && parts.Any(part => index.Contains(part, match.Element)))) / rules.Count;
         return new LearnedCandidate(selector, items.Count, coverage, score, rules.OrderBy(static rule => rule.Position).ToArray(), item, siblingSteps);
     }
 
@@ -593,7 +664,10 @@ public static partial class HtmlDomExtraction {
                 int unlike = 0;
                 int misplaced = 0;
                 double resemblance = 0;
-                int examplesRead = definition.All ? ((object?[])ReadLearnedValue(index, exampleItems[0], definition, name, baseUri)!).Length : 1;
+                object?[] exampleValues = definition.All ? (object?[])ReadLearnedValue(index, exampleItems[0], definition, name, baseUri)! : Array.Empty<object?>();
+                int examplesRead = Math.Max(1, exampleValues.Length);
+                // People copy a list from its start, so values before the first one are a label or belong to another list.
+                bool startsEarly = definition.All && !IsExampleValue(GetExampleValues(shown[0])[0]!, exampleValues[0]);
                 foreach (IElement item in sample) {
                     object? value = ReadLearnedValue(index, item, definition, name, baseUri);
                     if (value == null || (value is string text && text.Length == 0) || (value is object?[] list && list.Length == 0)) continue;
@@ -615,6 +689,7 @@ public static partial class HtmlDomExtraction {
                 // When most records mark the value with the example's class, a value without it is something else. Missing beats wrong.
                 double suspicious = 1.5 * (misplaced + (2 * unlike < read ? unlike : 0)) / sample.Length;
                 double score = coverage - suspicious - (definition.All ? (double)(examplesRead - GetExampleValues(examples[0][name]).Length) / examplesRead : 0)
+                    - (startsEarly ? 0.2 : 0)
                     - (0.1 * (1 - resemblance))
                     - (0.1 * truncated / sample.Length) - GetSelectorPenalty(definition.Selector)
                     - (definition.Attribute != null && !IsUriAttribute(definition.Attribute) ? 0.001 : 0)
@@ -774,7 +849,7 @@ public static partial class HtmlDomExtraction {
         }
 
         foreach (IGrouping<string, HtmlLearnedField> shared in fields
-            .GroupBy(static field => field.Definition.Selector + "\n" + field.Definition.Attribute)
+            .GroupBy(static field => string.Join("\n", field.Definition.Selector, field.Definition.Attribute, field.Definition.Pattern))
             .Where(static group => group.Count() > 1)) {
             warnings.Add($"{string.Join(" and ", shared.Select(static field => $"'{field.Name}'"))} read the same place because the example "
                 + "shows the same value. Add a second example record where they differ.");
