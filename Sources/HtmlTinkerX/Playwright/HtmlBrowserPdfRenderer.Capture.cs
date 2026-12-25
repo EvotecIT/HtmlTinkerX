@@ -618,7 +618,7 @@ public sealed partial class HtmlBrowserPdfRenderer {
     private static string AddBaseElement(string html, Uri? baseUri) {
         if (baseUri == null) return html;
         AngleSharpHtmlParser parser = new();
-        using IHtmlDocument document = parser.ParseDocument(html);
+        using IHtmlDocument document = HtmlDocumentLoader.Parse(parser, html);
         IElement baseElement = document.CreateElement("base");
         baseElement.SetAttribute("href", baseUri.AbsoluteUri);
         document.Head!.Prepend(baseElement);

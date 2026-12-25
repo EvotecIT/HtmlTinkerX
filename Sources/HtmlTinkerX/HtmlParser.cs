@@ -22,6 +22,9 @@ public static partial class HtmlParser {
     /// </summary>
     /// <param name="html">HTML content to parse.</param>
     /// <returns>The parsed <see cref="IDocument"/>.</returns>
+    /// <exception cref="InvalidDataException">
+    /// The markup repeats <c>pre</c>, <c>listing</c> or empty end tags more than 25,000 times, which the parser cannot read safely.
+    /// </exception>
     /// <example>
     /// <code>
     /// IDocument doc = HtmlParser.ParseWithAngleSharp("<p>Hello</p>");
@@ -32,7 +35,7 @@ public static partial class HtmlParser {
             throw new ArgumentNullException(nameof(html));
         }
         var parser = new global::AngleSharp.Html.Parser.HtmlParser();
-        return parser.ParseDocument(html);
+        return HtmlDocumentLoader.Parse(parser, html);
     }
 
     /// <summary>
@@ -50,7 +53,13 @@ public static partial class HtmlParser {
 
         cancellationToken.ThrowIfCancellationRequested();
         var parser = new global::AngleSharp.Html.Parser.HtmlParser();
-        return await parser.ParseDocumentAsync(html, cancellationToken).ConfigureAwait(false);
+        IDocument document = await Task.Run(() => HtmlDocumentLoader.Parse(parser, html), cancellationToken).ConfigureAwait(false);
+        if (cancellationToken.IsCancellationRequested) {
+            document.Dispose();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return document;
     }
 
     /// <summary>
