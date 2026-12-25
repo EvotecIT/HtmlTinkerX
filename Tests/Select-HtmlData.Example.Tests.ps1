@@ -30,6 +30,19 @@ Describe 'Extraction by example' {
         ($warnings -join "`n") | Should -Match 'div\.tile'
     }
 
+    It 'warns when a recipe still finds records but its saved checks fail' {
+        $recipe = Join-Path $TestDrive 'checked.json'
+        Export-HtmlExtractionRecipe -Path $recipe -ItemSelector '.card' -Property @{ Name = 'a'; Tag = '.tag' } -BaselineContent $Page -MinimumItemCount 3
+
+        $changed = $Page.Replace('class="tag"', 'class="label"') -replace '(?m)^.*Lamp.*$'
+        $records = Select-HtmlData -Content $changed -Recipe $recipe -WarningVariable warnings -WarningAction SilentlyContinue
+
+        $records.Name | Should -Be 'Desk', 'Chair'
+        ($warnings -join "`n") | Should -Match '2 record\(s\) found, expected 3'
+        Select-HtmlData -Content $Page.Replace('class="tag"', 'class="label"') -Recipe $recipe -WarningVariable warnings -WarningAction SilentlyContinue | Out-Null
+        ($warnings -join "`n") | Should -Match 'saved baseline'
+    }
+
     It 'suggests a command that returns every value of a repeated field' {
         $candidate = Find-HtmlSelector -Content $Page | Where-Object Selector -EQ 'div.card'
         $html = $Page

@@ -682,7 +682,10 @@ public static partial class HtmlDomExtraction {
             if (expected == null) continue;
             object? actual = ReadLearnedValue(index, exampleItems[example], definition, name, baseUri);
             object?[] actualValues = definition.All ? actual as object?[] ?? Array.Empty<object?>() : new[] { actual };
-            if (!GetExampleValues(expected).All(value => actualValues.Any(item => IsExampleValue(value!, item)))) return false;
+            // URL attributes are read as absolute URLs, and the example may show the link the way the page writes it.
+            bool isUrl = definition.ResolveUrl || (definition.Attribute != null && IsUriAttribute(definition.Attribute));
+            if (!GetExampleValues(expected).All(value => actualValues.Any(item => IsExampleValue(value!, item)
+                || (isUrl && value is (string or Uri) && IsExampleValue(ResolveUrl(FormatExampleText(value), baseUri), item))))) return false;
         }
 
         return true;

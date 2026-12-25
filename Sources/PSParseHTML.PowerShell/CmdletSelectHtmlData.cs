@@ -200,6 +200,14 @@ public sealed class CmdletSelectHtmlData : AsyncUrlCmdlet {
             recipe.MinimumItemCount = MinimumItemCount ?? recipe.MinimumItemCount;
             recipe.MaximumItemCount = MaximumItemCount ?? recipe.MaximumItemCount;
             HtmlBrowserlessExtractionResult result = HtmlBrowserlessExtraction.ExtractDomRecipe(recipe, html);
+            if (result.DriftReport is { IsCompatible: false } drift) {
+                string details = drift.ComparisonError ?? string.Join("; ", new[] {
+                    $"{drift.CurrentItemCount} record(s) now, {drift.BaselineItemCount} saved",
+                    drift.MissingShapes.Count > 0 ? "no longer found: " + string.Join(", ", drift.MissingShapes.Take(5)) : null,
+                    drift.AddedShapes.Count > 0 ? "new: " + string.Join(", ", drift.AddedShapes.Take(5)) : null
+                }.Where(static detail => detail != null));
+                WriteWarning($"The page differs from the recipe's saved baseline ({details}).");
+            }
             foreach (HtmlSelectorRelocationCandidate candidate in result.DriftReport?.RelocationCandidates ?? []) {
                 WriteWarning($"Items may have moved to '{candidate.Selector}' ({candidate.Confidence} confidence, {candidate.MatchCount} match(es)).");
             }
@@ -253,6 +261,9 @@ public sealed class CmdletSelectHtmlData : AsyncUrlCmdlet {
         }
 
         if (report.ItemCount == 0) WriteWarning($"No records match '{report.ItemSelector}'. The page layout may have changed.");
+        if (report.ItemCount > 0 && (report.ItemCount < report.MinimumItemCount || report.ItemCount > report.MaximumItemCount)) {
+            WriteWarning($"{report.ItemCount} record(s) found, expected {report.MinimumItemCount?.ToString() ?? "0"} to {report.MaximumItemCount?.ToString() ?? "any number"}.");
+        }
         if (report.InvalidFieldCount > 0) {
             WriteWarning($"{report.InvalidFieldCount} field value(s) could not be read and are empty. Use -AsExtractionReport to see them.");
         }

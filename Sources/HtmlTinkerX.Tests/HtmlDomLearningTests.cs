@@ -184,6 +184,13 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_AcceptsALinkTheWayThePageWritesIt() {
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(Products, Example(("Title", "Desk"), ("Link", "p/2")), BaseUri);
+
+        Assert.Equal("https://shop.example/list/p/4", Extract(Products, learned).Records[3].Values["Link"]);
+    }
+
+    [Fact]
     public void LearnFromExample_IgnoresLinksThatCannotBeResolved() {
         string html = "<a href='//'>x</a><a href='http://'>y</a>" + Rows(new[] { ("A", "z"), ("B", "w") });
 
