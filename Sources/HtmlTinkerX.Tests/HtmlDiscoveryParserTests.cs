@@ -486,6 +486,7 @@ Affected components: API, Batch</description>
     [InlineData("<html><body>Sign in & continue</body></html>")]
     [InlineData("<rss><channel><item><title>A</title></item><item><title>B & C")]
     [InlineData("<rss><channel><item><title>A</title></channel></rss>")]
+    [InlineData("<rss><channel><item><description>A</item><item><description>B</description></item></channel></rss>")]
     public void SyndicationParsingStillRejectsCutOffOrOtherDocuments(string xml) {
         Assert.Throws<System.Xml.XmlException>(() => HtmlDiscoveryParser.ParseSyndicationFeed(xml));
     }

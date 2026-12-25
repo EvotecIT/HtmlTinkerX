@@ -67,6 +67,18 @@ public class HtmlParserTextTests {
         });
     }
 
+    [Theory]
+    [InlineData("textarea")]
+    [InlineData("title")]
+    public async System.Threading.Tasks.Task ManyTagsInsideATextElementDoNotOverflowTheStack(string tag) {
+        string html = $"<{tag}>{string.Concat(System.Linq.Enumerable.Repeat("<div>", 20000))}</{tag}><p>Kept</p>";
+
+        await System.Threading.Tasks.Task.Run(() => {
+            Assert.Contains("Kept", HtmlParserToText.ConvertToText(html));
+            Assert.Equal(html, HtmlFormatter.FormatHtml(html));
+        });
+    }
+
     [Fact]
     public void LongFlatMarkupIsNotTakenForDeepNesting() {
         string html = string.Concat(System.Linq.Enumerable.Repeat("<p>a<br><img src=\"a>b\"><li>b<!-- <div> --><script>'<div>'</script>", 1000));

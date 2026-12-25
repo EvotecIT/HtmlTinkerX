@@ -58,7 +58,7 @@ internal static class HtmlNesting {
             }
 
             if (IsRawText(name)) {
-                // Markup inside a script is text.
+                // Markup inside a script is text. NUglify nests the tags inside textarea and title, so those are counted.
                 position = html.IndexOf("</" + name, position, StringComparison.OrdinalIgnoreCase);
                 if (position < 0) return false;
                 position = html.IndexOf('>', position);

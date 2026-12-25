@@ -31,6 +31,7 @@ internal static class HtmlXmlRepair {
     private static readonly Regex RootTag = new(@"\A(?:\s|<\?.*?\?>|<!--.*?-->|<!DOCTYPE[^>\[]*(?:\[.*?\]\s*)?>)*<(?<name>(?:[\w.-]+:)?(?<local>[\w.-]+))[\s>]",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Singleline);
     private static readonly Regex Prefix = new(@"(?:</?|\s)(?<prefix>[A-Za-z_][\w.-]*):[A-Za-z_]", RegexOptions.CultureInvariant);
+    private static readonly Regex Structure = new(@"</?(?:[\w.-]+:)?(?:item|entry|channel|feed|rss|RDF)[\s/>]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex Entity = new(@"\G&(?:#(?<decimal>[0-9]{1,7})|#[xX](?<hex>[0-9A-Fa-f]{1,6})|(?<name>[A-Za-z][A-Za-z0-9]{1,31}));", RegexOptions.CultureInvariant);
 
     /// <summary>Loads the XML as it is and repairs it only when that fails.</summary>
@@ -144,6 +145,8 @@ internal static class HtmlXmlRepair {
                 int end = xml.IndexOf("</" + name + ">", position, StringComparison.Ordinal);
                 if (end < 0) break;
                 string content = xml.Substring(position, end - position);
+                // The end tag belongs to a later element, so this one was never closed. Escaping would hide the items between them.
+                if (Structure.IsMatch(content)) return xml;
                 if (content.IndexOf('<') >= 0 && content.IndexOf("<![CDATA[", StringComparison.Ordinal) < 0) {
                     result.Append(xml, copied, position - copied).Append(content.Replace("&", "&amp;").Replace("<", "&lt;"));
                     copied = end;
