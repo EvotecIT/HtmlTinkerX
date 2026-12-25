@@ -21,7 +21,7 @@ public static class HtmlLoginParser {
         }
 
         var parser = new global::AngleSharp.Html.Parser.HtmlParser();
-        IDocument doc = parser.ParseDocument(html);
+        IDocument doc = parser.ParseDocument(HtmlParserInput.Prepare(html));
         IElement? pwd = doc
             .QuerySelectorAll("input[type='password']")
             .FirstOrDefault(p => !IsHidden(p));

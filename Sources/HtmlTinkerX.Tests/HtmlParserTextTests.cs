@@ -86,4 +86,28 @@ public class HtmlParserTextTests {
 
         Assert.DoesNotContain("<!--", HtmlFormatter.FormatHtml(html, removeComments: true));
     }
+
+    [Theory]
+    [InlineData("<pre>")]
+    [InlineData("<listing class='a>b'>")]
+    [InlineData("</>")]
+    [InlineData("<template>")]
+    public async System.Threading.Tasks.Task RepeatedTagsDoNotOverflowTheStackOfTheParser(string tag) {
+        string html = string.Concat(System.Linq.Enumerable.Repeat(tag, 20000)) + "<p>end";
+
+        await System.Threading.Tasks.Task.Run(() => {
+            using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp(html);
+            Assert.EndsWith("end", document.Body!.TextContent + (document.Head!.InnerHtml.Contains("end") ? "end" : string.Empty));
+            Assert.Contains("end", document.DocumentElement.OuterHtml);
+        });
+    }
+
+    [Fact]
+    public void ManySeparateTagsAreParsedAsBefore() {
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<div><template><b>x</b></template><pre>a\n  b</pre></div>", 1000));
+
+        using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp(html);
+
+        Assert.Equal(html, document.Body!.InnerHtml);
+    }
 }

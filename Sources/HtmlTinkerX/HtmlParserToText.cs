@@ -66,7 +66,7 @@ public static class HtmlParserToText {
                 }
             }
         };
-        using IDocument document = new AngleSharp.Html.Parser.HtmlParser(options).ParseDocument(html);
+        using IDocument document = new AngleSharp.Html.Parser.HtmlParser(options).ParseDocument(HtmlParserInput.Prepare(html));
         return found;
     }
 

@@ -24,7 +24,7 @@ public static class HtmlDiscoveryParser {
         }
 
         AngleSharpHtmlParser parser = new();
-        using AngleSharp.Html.Dom.IHtmlDocument document = parser.ParseDocument(html);
+        using AngleSharp.Html.Dom.IHtmlDocument document = parser.ParseDocument(HtmlParserInput.Prepare(html));
         return ParseLinksDocument(document, baseUri, maxContextLength);
     }
 

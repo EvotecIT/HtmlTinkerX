@@ -32,7 +32,7 @@ public static partial class HtmlParser {
             throw new ArgumentNullException(nameof(html));
         }
         var parser = new global::AngleSharp.Html.Parser.HtmlParser();
-        return parser.ParseDocument(html);
+        return parser.ParseDocument(HtmlParserInput.Prepare(html));
     }
 
     /// <summary>
@@ -50,7 +50,7 @@ public static partial class HtmlParser {
 
         cancellationToken.ThrowIfCancellationRequested();
         var parser = new global::AngleSharp.Html.Parser.HtmlParser();
-        return await parser.ParseDocumentAsync(html, cancellationToken).ConfigureAwait(false);
+        return await parser.ParseDocumentAsync(HtmlParserInput.Prepare(html), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
