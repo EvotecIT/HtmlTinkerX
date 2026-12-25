@@ -6,6 +6,7 @@
     CompatiblePSEditions = @('Desktop', 'Core')
     Copyright            = '(c) 2011 - 2026 Przemyslaw Klys @ Evotec. All rights reserved.'
     Description          = 'Module that allows to manipulate, parse, format and optimize HTML, JavaScript and CSS'
+    FormatsToProcess     = @('PSParseHTML.Format.ps1xml')
     FunctionsToExport    = @()
     GUID                 = 'f0387960-7034-4918-a1e1-d5847cbf90df'
     ModuleVersion        = '4.0.0'
@@ -22,4 +23,5 @@
     }
     RequiredModules      = @()
     RootModule           = 'PSParseHTML.psm1'
+    TypesToProcess       = @('PSParseHTML.Types.ps1xml')
 }

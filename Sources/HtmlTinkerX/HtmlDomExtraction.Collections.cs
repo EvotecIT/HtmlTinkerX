@@ -38,27 +38,24 @@ public static partial class HtmlDomExtraction {
     internal static IReadOnlyList<HtmlPageCollection> DiscoverCollectionsDocument(
         IDocument document, string? query = null, Uri? baseUri = null,
         int minimumRepeatCount = 2, int limit = 5) {
+        HtmlDomIndex index = new(document);
         int candidateLimit = Math.Max(limit * 4, 20);
         IReadOnlyList<HtmlDomSelectorCandidate> candidates = DiscoverSelectorsDocument(
             document,
             query,
             baseUri,
             minimumRepeatCount,
-            candidateLimit);
+            candidateLimit,
+            index: index);
         Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
         HashSet<string> seenItemSets = new(StringComparer.Ordinal);
         HashSet<string> seenValueSets = new(StringComparer.Ordinal);
         List<HtmlPageCollection> collections = new(limit);
 
         foreach (HtmlDomSelectorCandidate candidate in candidates) {
-            IElement[] elements;
-            try {
-                elements = document.QuerySelectorAll(candidate.Selector).ToArray();
-            } catch {
-                continue;
-            }
-
-            string itemSetKey = BuildItemSetKey(elements);
+            string itemSetKey = string.Join(
+                ",",
+                index.Select(document.DocumentElement, candidate.Selector)!.Select(index.GetPosition));
             if (!seenItemSets.Add(itemSetKey)) continue;
 
             Dictionary<string, HtmlDomFieldDefinition> fields =
@@ -72,7 +69,7 @@ public static partial class HtmlDomExtraction {
                     },
                     StringComparer.OrdinalIgnoreCase);
             IReadOnlyList<HtmlDomExtractionRecord> records =
-                Extract(document, candidate.Selector, fields, effectiveBaseUri);
+                Extract(document, candidate.Selector, fields, effectiveBaseUri, index);
             string valueSetKey = BuildValueSetKey(records, candidate.Fields);
             if (valueSetKey.Length > 0 && !seenValueSets.Add(valueSetKey)) continue;
 
@@ -98,16 +95,6 @@ public static partial class HtmlDomExtraction {
 
     private static bool IsUriAttribute(string attribute) =>
         UriAttributes.Contains(attribute ?? string.Empty, StringComparer.OrdinalIgnoreCase);
-
-    private static string BuildItemSetKey(IEnumerable<IElement> elements) =>
-        string.Join(
-            ",",
-            elements.Select(static element => {
-                ISourceReference? source = element.SourceReference;
-                return source == null
-                    ? element.OuterHtml
-                    : source.Position.Index.ToString(CultureInfo.InvariantCulture);
-            }));
 
     private static string BuildValueSetKey(
         IReadOnlyList<HtmlDomExtractionRecord> records,

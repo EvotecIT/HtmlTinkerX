@@ -1,4 +1,17 @@
 Describe 'Packaged AssemblyLoadContext conflict isolation' {
+    It 'ships the view and type files that the manifest loads' {
+        $packagedModule = Join-Path $PSScriptRoot '../Artefacts/Unpacked/Modules/PSParseHTML'
+        if (-not (Test-Path -LiteralPath $packagedModule)) {
+            Set-ItResult -Skipped -Because 'the packaged module is required'
+            return
+        }
+
+        $manifest = Import-PowerShellDataFile (Join-Path $packagedModule 'PSParseHTML.psd1')
+        $files = @($manifest.FormatsToProcess) + @($manifest.TypesToProcess)
+        $files | Should -Be 'PSParseHTML.Format.ps1xml', 'PSParseHTML.Types.ps1xml'
+        $files | ForEach-Object { Join-Path $packagedModule $_ | Should -Exist }
+    }
+
     It 'loads after TextMate and PwshSpectreConsole without sharing the default ALC' {
         $packagedModuleRoot = Join-Path $PSScriptRoot '..\Artefacts\Unpacked\Modules'
         $packagedModule = Join-Path $packagedModuleRoot 'PSParseHTML'

@@ -61,6 +61,7 @@ public sealed class CmdletSelectJavaScriptAstNode : AsyncPSCmdlet {
     /// <summary>Node type names to return, such as VariableDeclaration, ObjectExpression, or ClassBody.</summary>
     [Parameter]
     [ValidateNotNullOrEmpty]
+    [ArgumentCompleter(typeof(JavaScriptNodeTypeCompleter))]
     public string[]? Type { get; set; }
 
     /// <summary>Includes the root node in the traversal output.</summary>

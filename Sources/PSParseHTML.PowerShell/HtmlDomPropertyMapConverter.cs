@@ -2,6 +2,7 @@ using HtmlTinkerX;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Management.Automation;
 
 namespace PSParseHTML.PowerShell;
@@ -10,6 +11,11 @@ namespace PSParseHTML.PowerShell;
 /// Converts PowerShell-friendly selector maps into the shared HtmlTinkerX DOM extraction model.
 /// </summary>
 internal static class HtmlDomPropertyMapConverter {
+    private static readonly string[] DefinitionKeys = {
+        "Selector", "Self", "Attribute", "ValueKind", "Value", "DataType", "Culture", "Pattern", "All", "Required", "DefaultValue", "Default",
+        "ResolveUrl", "TreatEmptyAsMissing", "MinimumValueCount", "MaximumValueCount"
+    };
+
     internal static IReadOnlyDictionary<string, HtmlDomFieldDefinition> Convert(IDictionary properties) {
         if (properties == null || properties.Count == 0) {
             throw new PSArgumentException("Property must contain at least one selector definition.");
@@ -35,13 +41,44 @@ internal static class HtmlDomPropertyMapConverter {
         return definitions;
     }
 
+    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> ConvertExamples(IDictionary[] examples) {
+        List<IReadOnlyDictionary<string, object?>> records = new(examples.Length);
+        foreach (IDictionary example in examples) {
+            Dictionary<string, object?> record = new(StringComparer.OrdinalIgnoreCase);
+            foreach (DictionaryEntry entry in example) {
+                object? value = entry.Value == null ? null : HtmlPipelineInput.Unwrap(entry.Value);
+                if (value is IEnumerable list and not string) {
+                    List<object?> values = new();
+                    foreach (object? item in list) values.Add(item == null ? null : HtmlPipelineInput.Unwrap(item));
+                    value = values.ToArray();
+                }
+
+                record[entry.Key.ToString() ?? string.Empty] = value;
+            }
+
+            records.Add(record);
+        }
+
+        return records;
+    }
+
     private static HtmlDomFieldDefinition ConvertDefinition(string propertyName, IDictionary map) {
+        // An ignored key would return plausible but wrong data, such as text for Type = [decimal].
+        foreach (object key in map.Keys) {
+            string name = key.ToString() ?? string.Empty;
+            if (DefinitionKeys.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+            string hint = name.Equals("Type", StringComparison.OrdinalIgnoreCase) ? " Use DataType to convert the value." : string.Empty;
+            throw new PSArgumentException(
+                $"Property '{propertyName}' has an unknown setting '{name}'.{hint} Supported settings: {string.Join(", ", DefinitionKeys)}.");
+        }
+
         HtmlDomFieldDefinition definition = new() {
             Selector = GetString(map, "Selector") ?? string.Empty,
             Attribute = GetString(map, "Attribute"),
             ValueKind = GetString(map, "ValueKind") ?? GetString(map, "Value") ?? "Text",
             DataType = GetDataType(map, propertyName),
             Culture = GetString(map, "Culture"),
+            Pattern = GetString(map, "Pattern"),
             TreatEmptyAsMissing = GetBoolean(map, "TreatEmptyAsMissing"),
             MinimumValueCount = GetCount(map, "MinimumValueCount", propertyName),
             MaximumValueCount = GetCount(map, "MaximumValueCount", propertyName),

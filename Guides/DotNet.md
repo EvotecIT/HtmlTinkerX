@@ -269,6 +269,23 @@ Console.WriteLine(profiled.AppliedProfileReasonCode);
 Console.WriteLine(profiled.Pages[0].ContentComparisonDeltaSummary);
 ```
 
+### Extraction by example
+
+Give the values of one record and reuse the rules on every page with the same layout:
+
+```csharp
+HtmlLearnedExtraction rules = HtmlDomExtraction.LearnFromExample(
+    html,
+    new Dictionary<string, object?> { ["Title"] = "Desk", ["Price"] = 120m },
+    new Uri("https://example.org/products"));
+
+foreach (HtmlDomExtractionRecord record in HtmlDomExtraction.Extract(html, rules.ItemSelector, rules.Properties, rules.BaseUri)) {
+    Console.WriteLine($"{record.Values["Title"]}: {record.Values["Price"]}");
+}
+```
+
+`rules.Warnings` lists fields the example could not tell apart, and `rules.Confidence` says how well the records match each other.
+
 ## 🎯 C# API Reference
 
 ### Core Classes

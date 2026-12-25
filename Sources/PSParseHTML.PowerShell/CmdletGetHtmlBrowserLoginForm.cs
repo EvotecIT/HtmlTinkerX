@@ -58,6 +58,7 @@ public sealed class CmdletGetHtmlBrowserLoginForm : AsyncPSCmdlet {
     /// <summary>Browser distribution channel, such as chrome, msedge, chromium, chrome-beta, or msedge-dev.</summary>
     [Parameter(ParameterSetName = ParameterSetUrl)]
     [Parameter(ParameterSetName = ParameterSetFile)]
+    [ArgumentCompleter(typeof(BrowserChannelCompleter))]
     public string? BrowserChannel { get; set; }
 
     /// <summary>Force re-download of browser runtimes.</summary>

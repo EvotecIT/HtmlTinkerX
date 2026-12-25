@@ -41,17 +41,21 @@ public static partial class HtmlDomExtraction {
             .ThenByDescending(static field => field.Score)
             .Take(8)) {
             builder.Append("    ").Append(field.Name).Append(" = ");
-            if (string.IsNullOrWhiteSpace(field.Attribute)) {
+            bool hasAttribute = !string.IsNullOrWhiteSpace(field.Attribute);
+            if (!hasAttribute && !field.MultiplePerItem) {
                 builder.Append('\'')
                     .Append(EscapePowerShellSingleQuotedString(field.Selector))
                     .AppendLine("'");
-            } else {
-                builder.Append("@{ Selector = '")
-                    .Append(EscapePowerShellSingleQuotedString(field.Selector))
-                    .Append("'; Attribute = '")
-                    .Append(EscapePowerShellSingleQuotedString(field.Attribute))
-                    .AppendLine("' }");
+                continue;
             }
+
+            builder.Append("@{ Selector = '").Append(EscapePowerShellSingleQuotedString(field.Selector)).Append('\'');
+            if (hasAttribute) {
+                builder.Append("; Attribute = '").Append(EscapePowerShellSingleQuotedString(field.Attribute)).Append('\'');
+            }
+
+            if (field.MultiplePerItem) builder.Append("; All = $true");
+            builder.AppendLine(" }");
         }
 
         sourceResult.Command = builder.Append('}').ToString();
@@ -62,14 +66,13 @@ public static partial class HtmlDomExtraction {
         StringBuilder builder = new();
         List<string> prerequisites = new();
         if (source.Url != null) {
-            string redactedUrl = HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(source.Url.AbsoluteUri);
-            if (redactedUrl.Equals(source.Url.AbsoluteUri, StringComparison.Ordinal)) {
+            if (!HasSensitiveValue(source.Url)) {
                 builder.Append("-Url '")
                     .Append(EscapePowerShellSingleQuotedString(source.Url.AbsoluteUri))
                     .Append('\'');
             } else {
                 builder.Append("-Url $Url");
-                prerequisites.Add("set $Url to the original URL because its query contains sensitive values");
+                prerequisites.Add("set $Url to the original URL because it contains sensitive values");
             }
         } else if (!string.IsNullOrWhiteSpace(source.Path)) {
             builder.Append("-Path '")
@@ -83,10 +86,13 @@ public static partial class HtmlDomExtraction {
             prerequisites.Add($"set {expression} to the HTML content");
         }
 
-        if (source.Url == null && source.BaseUri != null) {
-            builder.Append(" -BaseUrl '")
-                .Append(EscapePowerShellSingleQuotedString(source.BaseUri.AbsoluteUri))
-                .Append('\'');
+        if (source.BaseUri != null && source.BaseUri != source.Url) {
+            if (!HasSensitiveValue(source.BaseUri)) {
+                builder.Append(" -BaseUrl '").Append(EscapePowerShellSingleQuotedString(source.BaseUri.AbsoluteUri)).Append('\'');
+            } else {
+                builder.Append(" -BaseUrl $BaseUrl");
+                prerequisites.Add("set $BaseUrl to the original base URL because it contains sensitive values");
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(source.UserAgent)) {
@@ -95,9 +101,9 @@ public static partial class HtmlDomExtraction {
                 .Append('\'');
         }
 
-        if (!string.IsNullOrWhiteSpace(source.Proxy)) {
-            if (Uri.TryCreate(source.Proxy, UriKind.Absolute, out Uri? proxyUri)
-                && string.IsNullOrEmpty(proxyUri!.UserInfo)) {
+        if (source.UsesProxyVariable || !string.IsNullOrWhiteSpace(source.Proxy)) {
+            // "user:password@host:8080" has no scheme, so Uri would take the user name for one.
+            if (!source.UsesProxyVariable && source.Proxy!.IndexOf('@') < 0) {
                 builder.Append(" -Proxy '")
                     .Append(EscapePowerShellSingleQuotedString(source.Proxy!))
                     .Append('\'');
@@ -115,6 +121,19 @@ public static partial class HtmlDomExtraction {
             prerequisites.Add("set $Header to the request headers");
         }
 
+        if (source.RetryCount != null) builder.Append(" -RetryCount ").Append(source.RetryCount.Value);
+        if (source.BrowserHeaders) builder.Append(" -BrowserHeaders");
+        if (source.RenderWhenBlocked) builder.Append(" -RenderWhenBlocked");
+        if (source.ResumeInBrowser) builder.Append(" -ResumeInBrowser");
+        if (source.ResumeTimeoutSeconds != null) builder.Append(" -ResumeTimeoutSeconds ").Append(source.ResumeTimeoutSeconds.Value);
+        if (!string.IsNullOrWhiteSpace(source.ReplayCache)) {
+            builder.Append(" -ReplayCache '").Append(EscapePowerShellSingleQuotedString(source.ReplayCache!)).Append('\'');
+        }
+        if (source.UsesCdpEndpointUrl) {
+            builder.Append(" -CdpEndpointUrl $CdpEndpointUrl");
+            prerequisites.Add("set $CdpEndpointUrl to the address of your running browser");
+        }
+
         return new SuggestedCommandBuildResult {
             Command = builder.ToString(),
             IsReplayable = prerequisites.Count == 0,
@@ -123,6 +142,10 @@ public static partial class HtmlDomExtraction {
                 : "Secure command template: " + string.Join("; ", prerequisites) + "."
         };
     }
+
+    private static bool HasSensitiveValue(Uri uri) =>
+        uri.IsAbsoluteUri && (uri.UserInfo.Length > 0
+            || !HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(uri.AbsoluteUri).Equals(uri.AbsoluteUri, StringComparison.Ordinal));
 
     private static bool IsUsefulSuggestedField(HtmlDomSelectorFieldCandidate field) {
         if (ContainsSemanticToken(field.Name, "Fraction", "Separator", "Currency", "Whole")) {
@@ -143,8 +166,9 @@ public static partial class HtmlDomExtraction {
         return 5;
     }
 
+    // PowerShell also ends a single-quoted string at the typographic quotes U+2018 to U+201B, and page content can contain them.
     private static string EscapePowerShellSingleQuotedString(string value) =>
-        (value ?? string.Empty).Replace("'", "''");
+        Regex.Replace(value ?? string.Empty, "['\u2018-\u201B]", "$0$0");
 
     private sealed class SuggestedCommandBuildResult {
         internal string Command { get; set; } = string.Empty;

@@ -86,6 +86,27 @@ public abstract class AsyncUrlCmdlet : AsyncPSCmdlet {
         }
     }
 
+    /// <summary>Records the download for a suggested command, so that running it reads the page the same way.</summary>
+    /// <param name="source">Command source to complete.</param>
+    /// <param name="url">Page that was downloaded.</param>
+    /// <param name="userAgent">The cmdlet's User-Agent override, if it has one.</param>
+    /// <param name="headers">The cmdlet's header overrides, if it has them.</param>
+    private protected void DescribeDownload(HtmlDomCommandSource source, Uri url, string? userAgent, IDictionary? headers) {
+        source.Url = url;
+        source.UserAgent = userAgent;
+        source.UsesHeaders = headers != null;
+        source.Proxy = FirstProxy;
+        source.UsesProxyVariable = Proxy?.Length > 1;
+        source.UsesProxyCredential = ProxyCredential != null;
+        source.RetryCount = MyInvocation.BoundParameters.ContainsKey(nameof(RetryCount)) ? RetryCount : null;
+        source.BrowserHeaders = BrowserHeaders;
+        source.RenderWhenBlocked = RenderWhenBlocked;
+        source.ResumeInBrowser = ResumeInBrowser;
+        source.ResumeTimeoutSeconds = MyInvocation.BoundParameters.ContainsKey(nameof(ResumeTimeoutSeconds)) ? ResumeTimeoutSeconds : null;
+        source.UsesCdpEndpointUrl = !string.IsNullOrWhiteSpace(CdpEndpointUrl);
+        source.ReplayCache = string.IsNullOrWhiteSpace(ReplayCache) ? null : ReplayCache!.ToFullPath();
+    }
+
     /// <summary>Creates the client that downloads <c>-Url</c>.</summary>
     /// <param name="userAgent">The cmdlet's User-Agent override, if it has one.</param>
     /// <param name="headers">The cmdlet's header overrides, if it has them.</param>

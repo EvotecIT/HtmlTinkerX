@@ -6,7 +6,8 @@ namespace HtmlTinkerX;
 /// Defines how one property is extracted relative to a selected HTML item.
 /// </summary>
 public sealed class HtmlDomFieldDefinition {
-    /// <summary>CSS selector evaluated relative to each selected item. An empty selector reads the item itself.</summary>
+    /// <summary>CSS selector evaluated relative to each selected item. An empty selector reads the item itself.
+    /// A selector starting with + reads from the item's next sibling, for example <c>+ dd</c> or <c>+ tr .score</c>.</summary>
     public string Selector { get; set; } = string.Empty;
 
     /// <summary>Attribute to read instead of element text.</summary>
@@ -14,6 +15,12 @@ public sealed class HtmlDomFieldDefinition {
 
     /// <summary>Value kind used when no attribute is specified. Supported values are Text and Html.</summary>
     public string ValueKind { get; set; } = "Text";
+
+    /// <summary>
+    /// Optional regular expression applied to the extracted value before conversion. The first capture group is kept,
+    /// or the whole match when there is no group. A value that does not match counts as missing.
+    /// </summary>
+    public string? Pattern { get; set; }
 
     /// <summary>
     /// Optional output type: string, int, long, decimal, bool, DateTimeOffset, or an enum.
@@ -51,4 +58,6 @@ public sealed class HtmlDomFieldDefinition {
 
     /// <summary>Resolve relative URL attributes against the document or caller-provided base URL.</summary>
     public bool ResolveUrl { get; set; }
+
+    internal HtmlDomFieldDefinition Clone() => (HtmlDomFieldDefinition)MemberwiseClone();
 }

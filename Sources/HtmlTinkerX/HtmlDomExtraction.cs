@@ -11,6 +11,7 @@ namespace HtmlTinkerX;
 /// CSS-first static DOM selection, repeated-record extraction, and selector discovery.
 /// </summary>
 public static partial class HtmlDomExtraction {
+    private const int FieldSampleItemCount = 20;
     private static readonly string[] CandidateTags = { "article", "div", "li", "section", "tr" };
     private static readonly string[] UriAttributes = {
         "href", "src", "action", "poster", "data-src", "data-lazy-src", "data-original",
@@ -26,6 +27,7 @@ public static partial class HtmlDomExtraction {
     private static readonly string[] SemanticAttributes = { "data-type", "itemprop", "name", "role" };
     internal static readonly Regex SafeCssIdentifier = new(@"^-?[_a-zA-Z]+[_a-zA-Z0-9-]*$", RegexOptions.Compiled);
     private static readonly char[] UnquotableValueCharacters = { '\'', '\\', '\n', '\r', '\f' };
+    private static readonly Regex TrailingPosition = new(@":nth-of-type\(\d+\)$", RegexOptions.Compiled);
     private static readonly Regex PropertyTokenSplit = new(@"[^a-zA-Z0-9]+", RegexOptions.Compiled);
 
     /// <summary>
@@ -100,7 +102,8 @@ public static partial class HtmlDomExtraction {
         IDocument document,
         string itemSelector,
         IReadOnlyDictionary<string, HtmlDomFieldDefinition> properties,
-        Uri? effectiveBaseUri) {
+        Uri? effectiveBaseUri,
+        HtmlDomIndex? index = null) {
         foreach (KeyValuePair<string, HtmlDomFieldDefinition> property in properties) {
             if (string.IsNullOrWhiteSpace(property.Key)) {
                 throw new ArgumentException("Property names cannot be empty.", nameof(properties));
@@ -120,15 +123,15 @@ public static partial class HtmlDomExtraction {
         }
 
         List<HtmlDomExtractionRecord> records = new(items.Length);
-        for (int index = 0; index < items.Length; index++) {
-            IElement item = items[index];
+        for (int itemIndex = 0; itemIndex < items.Length; itemIndex++) {
+            IElement item = items[itemIndex];
             Dictionary<string, object?> values = new(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, HtmlDomFieldDefinition> property in properties) {
-                values[property.Key] = ExtractFieldValue(item, property.Value, property.Key, index, effectiveBaseUri);
+                values[property.Key] = ExtractFieldValue(item, property.Value, property.Key, itemIndex, effectiveBaseUri, index);
             }
 
             records.Add(new HtmlDomExtractionRecord {
-                Index = index,
+                Index = itemIndex,
                 ItemSelector = itemSelector,
                 Values = values
             });
@@ -171,13 +174,24 @@ public static partial class HtmlDomExtraction {
 
     internal static IReadOnlyList<HtmlDomSelectorCandidate> DiscoverSelectorsDocument(
         IDocument document, string? query = null, Uri? baseUri = null,
-        int minimumRepeatCount = 2, int limit = 10, HtmlDomCommandSource? commandSource = null) {
+        int minimumRepeatCount = 2, int limit = 10, HtmlDomCommandSource? commandSource = null, HtmlDomIndex? index = null) {
+        index ??= new HtmlDomIndex(document);
         Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
         string normalizedQuery = NormalizeWhitespace(query);
         HashSet<string> selectors = new(StringComparer.Ordinal);
+        Dictionary<IElement, bool> queryMatches = new();
+        Dictionary<string, HtmlDomSelectorFieldCandidate[]> fieldsByItems = new(StringComparer.Ordinal);
+        bool MatchesQuery(IElement element) {
+            if (!queryMatches.TryGetValue(element, out bool matches)) {
+                matches = ElementOrDescendantMatchesQuery(element, normalizedQuery);
+                queryMatches.Add(element, matches);
+            }
+
+            return matches;
+        }
 
         foreach (IElement element in document.QuerySelectorAll(string.Join(",", CandidateTags))) {
-            if (normalizedQuery.Length > 0 && !ElementOrDescendantMatchesQuery(element, normalizedQuery)) {
+            if (normalizedQuery.Length > 0 && !MatchesQuery(element)) {
                 continue;
             }
 
@@ -188,47 +202,34 @@ public static partial class HtmlDomExtraction {
 
         List<HtmlDomSelectorCandidate> candidates = new();
         foreach (string selector in selectors) {
-            IElement[] items;
-            try {
-                items = document.QuerySelectorAll(selector).ToArray();
-            } catch {
+            IReadOnlyList<IElement>? items = index.Select(document.DocumentElement, selector);
+            if (items == null || items.Count < minimumRepeatCount) {
                 continue;
             }
 
-            if (items.Length < minimumRepeatCount) {
+            if (normalizedQuery.Length > 0 && !items.Any(MatchesQuery)) {
                 continue;
             }
 
-            if (normalizedQuery.Length > 0 && !items.Any(item => ElementOrDescendantMatchesQuery(item, normalizedQuery))) {
+            HtmlDomSelectorFieldCandidate[] fields = GetFields(items);
+            if (fields.Length < 2 && !fields.Any(static field => field.IsSiblingList)) {
                 continue;
             }
 
-            HtmlDomSelectorFieldCandidate[] fields = DiscoverFields(items.Take(250).ToArray(), effectiveBaseUri);
-            if (fields.Length < 2) {
-                continue;
-            }
-
-            string sampleText = NormalizeWhitespace(items.FirstOrDefault()?.TextContent);
+            string sampleText = index.GetText(items[0]);
             if (sampleText.Length > 240) {
                 sampleText = sampleText.Substring(0, 237) + "...";
             }
 
-            int score = ScoreCollection(items, fields, normalizedQuery, selector);
-            SuggestedCommandBuildResult suggested = BuildSuggestedCommand(
-                selector,
-                fields,
-                commandSource ?? new HtmlDomCommandSource { BaseUri = baseUri });
+            int score = ScoreCollection(items, fields, normalizedQuery, selector, index);
             candidates.Add(new HtmlDomSelectorCandidate {
                 Selector = selector,
                 Tag = items[0].LocalName,
-                MatchCount = items.Length,
+                MatchCount = items.Count,
                 Score = score,
-                Reason = BuildCollectionReason(items, fields, normalizedQuery),
+                Reason = BuildCollectionReason(items, fields, normalizedQuery, index),
                 SampleText = sampleText,
-                Fields = fields,
-                SuggestedCommand = suggested.Command,
-                SuggestedCommandIsReplayable = suggested.IsReplayable,
-                SuggestedCommandNote = suggested.Note
+                Fields = fields
             });
         }
 
@@ -238,11 +239,30 @@ public static partial class HtmlDomExtraction {
             .ThenBy(static candidate => candidate.MatchCount)
             .ThenBy(static candidate => candidate.Selector, StringComparer.Ordinal)
             .Take(limit)
-            .Select((candidate, index) => {
-                candidate.Index = index;
+            .Select((candidate, position) => {
+                SuggestedCommandBuildResult suggested = BuildSuggestedCommand(
+                    candidate.Selector,
+                    candidate.Fields,
+                    commandSource ?? new HtmlDomCommandSource { BaseUri = baseUri });
+                candidate.Index = position;
+                candidate.SuggestedCommand = suggested.Command;
+                candidate.SuggestedCommandIsReplayable = suggested.IsReplayable;
+                candidate.SuggestedCommandNote = suggested.Note;
                 return candidate;
             })
             .ToArray();
+
+        // Selectors such as div.card and div.card.wide often match the same items.
+        HtmlDomSelectorFieldCandidate[] GetFields(IReadOnlyList<IElement> items) {
+            string key = string.Join(",", items.Take(FieldSampleItemCount).Select(index.GetPosition));
+            if (!fieldsByItems.TryGetValue(key, out HtmlDomSelectorFieldCandidate[]? fields)) {
+                fields = DiscoverFields(items, effectiveBaseUri, index);
+                fieldsByItems.Add(key, fields);
+                return fields;
+            }
+
+            return fields.Select(static field => field.Clone()).ToArray();
+        }
     }
 
     private static object? ExtractFieldValue(
@@ -250,20 +270,22 @@ public static partial class HtmlDomExtraction {
         HtmlDomFieldDefinition definition,
         string propertyName,
         int itemIndex,
-        Uri? baseUri) {
-        object?[] values = ReadFieldValues(item, definition, propertyName, baseUri, out _);
+        Uri? baseUri,
+        HtmlDomIndex? index = null) {
+        object?[] values = ReadFieldValues(item, definition, propertyName, baseUri, out _, index);
         return ConvertFieldValues(values, definition, propertyName, itemIndex);
     }
 
     private static object?[] ReadFieldValues(
-        IElement item, HtmlDomFieldDefinition definition, string propertyName, Uri? baseUri, out int matchCount) {
+        IElement item, HtmlDomFieldDefinition definition, string propertyName, Uri? baseUri, out int matchCount,
+        HtmlDomIndex? index = null) {
         HtmlValueSelector? valueSelector = ParseFieldValueSelector(definition, propertyName);
         string elementSelector = valueSelector?.ElementSelector ?? definition.Selector;
-        IElement[] matches;
+        IReadOnlyList<IElement> matches;
         try {
             matches = string.IsNullOrWhiteSpace(elementSelector)
                 ? new[] { item }
-                : item.QuerySelectorAll(elementSelector).ToArray();
+                : SelectFieldElements(item, elementSelector!, index);
         } catch (Exception exception) {
             throw new ArgumentException(
                 $"Selector '{definition.Selector}' for property '{propertyName}' is invalid: {exception.Message}",
@@ -271,17 +293,29 @@ public static partial class HtmlDomExtraction {
                 exception);
         }
 
-        matchCount = matches.Length;
-        return matches
+        matchCount = matches.Count;
+        // A pattern says what the value must look like. When the first match differs the value is missing, not somewhere else.
+        IEnumerable<object?> values = matches
             .Select(match => valueSelector == null
-                ? ReadElementValue(match, definition, baseUri)
+                ? ReadElementValue(match, definition, baseUri, index)
                 : valueSelector.Read(match, definition.ResolveUrl, baseUri))
+            .Select(value => ApplyFieldPattern(value, definition, propertyName))
             .Where(value => value != null
-                && (!definition.TreatEmptyAsMissing || !string.IsNullOrWhiteSpace(value as string)))
-            .ToArray();
+                && (!definition.TreatEmptyAsMissing || !string.IsNullOrWhiteSpace(value as string)));
+        if (!definition.All && definition.Pattern != null && matches.Count > 1) {
+            object? first = valueSelector == null
+                ? ReadElementValue(matches[0], definition, baseUri, index)
+                : valueSelector.Read(matches[0], definition.ResolveUrl, baseUri);
+            if (ApplyFieldPattern(first, definition, propertyName) == null) return Array.Empty<object?>();
+        }
+
+        // An indexed read only needs the value it returns, unless the rule also counts values.
+        bool firstOnly = index != null && !definition.All && definition.MinimumValueCount == null && definition.MaximumValueCount == null;
+        return (firstOnly ? values.Take(1) : values).ToArray();
     }
 
-    private static object? ReadElementValue(IElement element, HtmlDomFieldDefinition definition, Uri? baseUri) {
+    private static object? ReadElementValue(
+        IElement element, HtmlDomFieldDefinition definition, Uri? baseUri, HtmlDomIndex? index) {
         if (!string.IsNullOrWhiteSpace(definition.Attribute)) {
             return ReadAttributeValue(element, definition.Attribute!, definition.ResolveUrl, baseUri);
         }
@@ -296,18 +330,18 @@ public static partial class HtmlDomExtraction {
                 nameof(definition.ValueKind));
         }
 
-        return NormalizeWhitespace(element.TextContent);
+        return index?.GetText(element) ?? NormalizeWhitespace(element.TextContent);
     }
 
     private static HtmlDomSelectorFieldCandidate[] DiscoverFields(
-        IReadOnlyList<IElement> items, Uri? baseUri, bool completeStructuralEvidence = false) {
-        int sampleItemCount = completeStructuralEvidence ? items.Count : Math.Min(items.Count, 20);
+        IReadOnlyList<IElement> items, Uri? baseUri, HtmlDomIndex index, bool completeStructuralEvidence = false) {
+        int sampleItemCount = completeStructuralEvidence ? items.Count : Math.Min(items.Count, FieldSampleItemCount);
         Dictionary<string, FieldAccumulator> fields = new(StringComparer.Ordinal);
         for (int itemIndex = 0; itemIndex < sampleItemCount; itemIndex++) {
             IElement item = items[itemIndex];
             HashSet<string> seenInItem = new(StringComparer.Ordinal);
-            foreach (IElement element in item.QuerySelectorAll("*")) {
-                foreach (FieldObservation observation in CreateFieldObservations(item, element, baseUri, completeStructuralEvidence)) {
+            foreach (IElement element in index.GetDescendants(item)) {
+                foreach (FieldObservation observation in CreateFieldObservations(item, element, baseUri, index, completeStructuralEvidence)) {
                     string key = observation.Selector + "\n" + observation.Attribute;
                     if (!fields.TryGetValue(key, out FieldAccumulator? accumulator)) {
                         accumulator = new FieldAccumulator(observation.Selector, observation.Attribute, element);
@@ -328,6 +362,10 @@ public static partial class HtmlDomExtraction {
                     }
                 }
             }
+        }
+
+        if (!completeStructuralEvidence) {
+            MergeRepeatedSiblingFields(fields, items, sampleItemCount, baseUri, index);
         }
 
         List<HtmlDomSelectorFieldCandidate> candidates = new();
@@ -360,6 +398,7 @@ public static partial class HtmlDomExtraction {
                 ItemMatchCount = field.ItemMatchCount,
                 CoveragePercent = coverage,
                 MultiplePerItem = field.MultiplePerItem,
+                IsSiblingList = field.IsSiblingList,
                 SampleValues = field.SampleValues.ToArray(),
                 Score = score
             });
@@ -375,10 +414,68 @@ public static partial class HtmlDomExtraction {
         return ranked;
     }
 
+    /// <summary>
+    /// Turns numbered siblings into one multi-value field when their number clearly changes between items. Tags or
+    /// contributors form a list, while table cells and siblings with at most an optional last one stay separate columns.
+    /// </summary>
+    private static void MergeRepeatedSiblingFields(
+        Dictionary<string, FieldAccumulator> fields,
+        IReadOnlyList<IElement> items,
+        int sampleItemCount,
+        Uri? baseUri,
+        HtmlDomIndex index) {
+        List<IGrouping<(string Selector, string Attribute), KeyValuePair<string, FieldAccumulator>>> groups = fields
+            .Where(static field => TrailingPosition.IsMatch(field.Value.Selector))
+            .GroupBy(static field => (TrailingPosition.Replace(field.Value.Selector, string.Empty), field.Value.Attribute))
+            .Where(static group => group.Skip(1).Any())
+            .ToList();
+        foreach (IGrouping<(string Selector, string Attribute), KeyValuePair<string, FieldAccumulator>> group in groups) {
+            IElement sibling = group.First().Value.Element;
+            if (sibling.LocalName is "td" or "th") continue;
+            // Every position in the same number of items means the count never changes, which avoids a query per group.
+            if (!fields.ContainsKey(group.Key.Selector + "\n" + group.Key.Attribute)
+                && group.Select(static field => field.Value.ItemMatchCount).Distinct().Count() == 1) continue;
+            FieldAccumulator merged = new(group.Key.Selector, group.Key.Attribute, group.First().Value.Element);
+            List<int> siblingCounts = new();
+            for (int itemIndex = 0; itemIndex < sampleItemCount; itemIndex++) {
+                IElement item = items[itemIndex];
+                int matchCount = 0;
+                int siblingCount = 0;
+                foreach (IElement element in index.Select(item, merged.Selector) ?? Array.Empty<IElement>()) {
+                    // An empty value is still a sibling, so it does not make the count look like it varies.
+                    siblingCount++;
+                    FieldObservation? observation = CreateFieldObservations(item, element, baseUri, index)
+                        .FirstOrDefault(candidate => candidate.Attribute.Equals(merged.Attribute, StringComparison.Ordinal));
+                    if (observation == null) continue;
+                    matchCount++;
+                    merged.AnyElementHasChildren |= element.Children.Length > 0;
+                    if (merged.SampleValues.Count < 5
+                        && !merged.SampleValues.Contains(observation.Value, StringComparer.Ordinal)) {
+                        merged.SampleValues.Add(observation.Value);
+                    }
+                }
+
+                if (siblingCount > 0) siblingCounts.Add(siblingCount);
+                if (matchCount == 0) continue;
+                merged.ItemMatchCount++;
+                merged.TotalMatchCount += matchCount;
+                merged.MultiplePerItem |= matchCount > 1;
+            }
+
+            int distinctCounts = siblingCounts.Distinct().Count();
+            bool usuallyRepeats = siblingCounts.Count(static count => count > 1) >= siblingCounts.Count * 0.8;
+            if (distinctCounts < 2 || (distinctCounts == 2 && usuallyRepeats)) continue;
+            merged.IsSiblingList = true;
+            foreach (KeyValuePair<string, FieldAccumulator> field in group) fields.Remove(field.Key);
+            fields[merged.Selector + "\n" + merged.Attribute] = merged;
+        }
+    }
+
     private static IEnumerable<FieldObservation> CreateFieldObservations(
         IElement item,
         IElement element,
         Uri? baseUri,
+        HtmlDomIndex index,
         bool completeStructuralEvidence = false) {
         bool isLink = element.LocalName.Equals("a", StringComparison.OrdinalIgnoreCase)
             && element.HasAttribute("href");
@@ -388,16 +485,15 @@ public static partial class HtmlDomExtraction {
             && (element.LocalName.Equals("img", StringComparison.OrdinalIgnoreCase)
                 || element.LocalName.Equals("source", StringComparison.OrdinalIgnoreCase)
                 || element.LocalName.Equals("video", StringComparison.OrdinalIgnoreCase));
-        string text = NormalizeWhitespace(element.TextContent);
-        bool semanticText = IsSemanticTextElement(element)
-            && text.Length > 0
+        string text = IsSemanticTextElement(element) ? index.GetText(element) : string.Empty;
+        bool semanticText = text.Length > 0
             && (completeStructuralEvidence || text.Length <= 240);
 
         if (!isLink && !isMedia && !semanticText) {
             yield break;
         }
 
-        string selector = BuildRelativeSelector(item, element);
+        string selector = BuildRelativeSelector(item, element, index);
         if (selector.Length == 0) {
             yield break;
         }
@@ -435,71 +531,71 @@ public static partial class HtmlDomExtraction {
         return element.Children.Length == 0 && element.ClassList.Length > 0;
     }
 
-    private static string BuildRelativeSelector(IElement item, IElement element) {
-        string local = BuildLocalSelector(element, includeSemanticAttribute: true);
-        if (local.Length == 0) {
-            return string.Empty;
-        }
-
-        try {
-            if (item.QuerySelectorAll(local).Length <= 1) {
-                return local;
-            }
-        } catch {
-            return string.Empty;
-        }
+    private static string BuildRelativeSelector(IElement item, IElement element, HtmlDomIndex index) {
+        string local = index.GetLocalSelector(element);
+        if (!index.IsValidSelector(local)) return string.Empty;
+        if (index.HasAtMost(item, local, 1)) return local;
 
         IElement? parent = element.ParentElement;
         int depth = 0;
         while (parent != null && !ReferenceEquals(parent, item) && depth < 3) {
-            string parentSelector = BuildLocalSelector(parent, includeSemanticAttribute: true);
-            if (parentSelector.Length > 0) {
-                string scoped = parentSelector + " " + local;
-                try {
-                    if (item.QuerySelectorAll(scoped).Length <= 1) {
-                        return scoped;
-                    }
-                } catch {
-                    return local;
-                }
+            string parentSelector = index.GetLocalSelector(parent);
+            if (!index.IsValidSelector(parentSelector)) return local;
+            if (index.HasAtMost(item, local, 1, candidate => HasMatchingAncestor(candidate, parentSelector, index))) {
+                return parentSelector + " " + local;
             }
 
             parent = parent.ParentElement;
             depth++;
         }
 
-        return BuildPositionalSelector(item, element) ?? local;
+        return BuildPositionalSelector(item, element, index) ?? local;
     }
 
-    private static string? BuildPositionalSelector(IElement item, IElement element) {
-        List<string> segments = new();
+    private static bool HasMatchingAncestor(IElement element, string selector, HtmlDomIndex index) {
+        for (IElement? ancestor = element.ParentElement; ancestor != null; ancestor = ancestor.ParentElement) {
+            if (index.Matches(ancestor, selector)) return true;
+        }
+
+        return false;
+    }
+
+    private static string? BuildPositionalSelector(IElement item, IElement element, HtmlDomIndex index) {
+        // Innermost segment first, so a candidate's own parents can be checked in the same order.
+        List<(string Selector, int Position)> segments = new();
+        string elementSelector = index.GetLocalSelector(element);
         for (IElement? current = element;
              current != null && !ReferenceEquals(current, item) && segments.Count < 4;
              current = current.ParentElement) {
-            string segment = BuildLocalSelector(current, includeSemanticAttribute: true);
-            IElement? parent = current.ParentElement;
-            if (parent != null) {
-                IElement[] sameTagSiblings = parent.Children
-                    .Where(sibling => sibling.LocalName.Equals(current.LocalName, StringComparison.OrdinalIgnoreCase))
-                    .ToArray();
-                if (sameTagSiblings.Length > 1) {
-                    int position = Array.IndexOf(sameTagSiblings, current) + 1;
-                    segment += $":nth-of-type({position})";
-                }
-            }
-
-            segments.Insert(0, segment);
-            string candidate = string.Join(" > ", segments);
-            try {
-                if (item.QuerySelectorAll(candidate).Length == 1) {
-                    return candidate;
-                }
-            } catch {
-                return null;
+            string local = index.GetLocalSelector(current);
+            if (!index.IsValidSelector(local)) return null;
+            segments.Add((local, index.GetPositionOfType(current)));
+            if (index.HasAtMost(item, elementSelector, 1, candidate => MatchesPath(candidate, segments, index))) {
+                return string.Join(
+                    " > ",
+                    segments.AsEnumerable().Reverse().Select(static segment => segment.Position == 0
+                        ? segment.Selector
+                        : $"{segment.Selector}:nth-of-type({segment.Position})"));
             }
         }
 
         return null;
+    }
+
+    private static bool MatchesPath(IElement element, List<(string Selector, int Position)> segments, HtmlDomIndex index) {
+        IElement? current = element;
+        foreach ((string selector, int position) in segments) {
+            // The position is much cheaper to check and rules out nearly every candidate in a long list.
+            if (current == null
+                || (position != 0 && Math.Max(index.GetPositionOfType(current), 1) != position)
+                || !index.Matches(current, selector)) {
+                return false;
+            }
+
+            current = current.ParentElement;
+        }
+
+        return true;
     }
 
     internal static string BuildLocalSelector(IElement element, bool includeSemanticAttribute) {
@@ -561,6 +657,7 @@ public static partial class HtmlDomExtraction {
         IReadOnlyList<HtmlDomSelectorFieldCandidate> fields,
         string query,
         string candidateSelector,
+        HtmlDomIndex index,
         bool structuralOnly = false) {
         // Saved recipes own count bounds separately from structural confidence.
         int score = (structuralOnly ? 35 : Math.Min(items.Count * 5, 35)) + Math.Min(fields.Count * 8, 48);
@@ -574,8 +671,9 @@ public static partial class HtmlDomExtraction {
         }
         if (ContainsSemanticToken(candidateSelector, "grid", "column", "col-")) score -= 10;
         if (candidateSelector.Equals(items[0].LocalName, StringComparison.Ordinal)) score -= 5;
-        if (query.Length > 0 && items.Any(item => ElementOrDescendantMatchesQuery(item, query))) score += 20;
-        if (items.Any(IsInsideNavigation)) score -= 30;
+        // Discovery keeps only collections with a matching item when a query is set.
+        if (query.Length > 0) score += 20;
+        if (items.Any(index.IsInsideNavigation)) score -= 30;
         if (!structuralOnly && items.Count > 100) score -= 20;
         return score;
     }
@@ -588,7 +686,8 @@ public static partial class HtmlDomExtraction {
     private static string BuildCollectionReason(
         IReadOnlyList<IElement> items,
         IReadOnlyList<HtmlDomSelectorFieldCandidate> fields,
-        string query) {
+        string query,
+        HtmlDomIndex index) {
         List<string> reasons = new() {
             $"{items.Count} repeated elements",
             $"{fields.Count} likely fields"
@@ -596,20 +695,8 @@ public static partial class HtmlDomExtraction {
         int links = fields.Count(static field => field.Attribute.Equals("href", StringComparison.OrdinalIgnoreCase));
         if (links > 0) reasons.Add($"{links} link field(s)");
         if (query.Length > 0) reasons.Add($"matches query '{query}'");
-        if (items.Any(IsInsideNavigation)) reasons.Add("inside navigation, ranked lower");
+        if (items.Any(index.IsInsideNavigation)) reasons.Add("inside navigation, ranked lower");
         return string.Join("; ", reasons) + ".";
-    }
-
-    private static bool IsInsideNavigation(IElement element) {
-        for (IElement? current = element; current != null; current = current.ParentElement) {
-            if (current.LocalName.Equals("nav", StringComparison.OrdinalIgnoreCase)
-                || current.LocalName.Equals("header", StringComparison.OrdinalIgnoreCase)
-                || current.GetAttribute("role")?.Equals("navigation", StringComparison.OrdinalIgnoreCase) == true) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool ElementOrDescendantMatchesQuery(IElement element, string query) {
@@ -711,9 +798,10 @@ public static partial class HtmlDomExtraction {
             return normalized;
         }
 
-        return Uri.TryCreate(normalized, UriKind.RelativeOrAbsolute, out Uri? parsed)
-            ? (parsed!.IsAbsoluteUri ? parsed.ToString() : new Uri(baseUri, parsed).ToString())
-            : normalized;
+        if (!Uri.TryCreate(normalized, UriKind.RelativeOrAbsolute, out Uri? parsed)) return normalized;
+        if (parsed!.IsAbsoluteUri) return parsed.ToString();
+        // Pages contain links such as "//" that cannot be combined with a base URL.
+        return Uri.TryCreate(baseUri, parsed, out Uri? resolved) ? resolved!.ToString() : normalized;
     }
 
     internal static string NormalizeWhitespace(string? value) =>
@@ -747,6 +835,7 @@ public static partial class HtmlDomExtraction {
         internal int ItemMatchCount { get; set; }
         internal int TotalMatchCount { get; set; }
         internal bool MultiplePerItem { get; set; }
+        internal bool IsSiblingList { get; set; }
         internal List<string> SampleValues { get; } = new();
     }
 }

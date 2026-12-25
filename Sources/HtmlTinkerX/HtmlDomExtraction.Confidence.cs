@@ -8,8 +8,9 @@ public static partial class HtmlDomExtraction {
         using IDocument document = HtmlParser.ParseWithAngleSharp(html);
         IElement[] items = document.QuerySelectorAll(selector).ToArray();
         if (items.Length == 0) return "Low";
-        HtmlDomSelectorFieldCandidate[] fields = DiscoverFields(items, GetEffectiveBaseUri(document, null), completeStructuralEvidence: true);
-        return DescribeCollectionConfidence(ScoreCollection(items, fields, string.Empty, selector, structuralOnly: true));
+        HtmlDomIndex index = new(document);
+        HtmlDomSelectorFieldCandidate[] fields = DiscoverFields(items, GetEffectiveBaseUri(document, null), index, completeStructuralEvidence: true);
+        return DescribeCollectionConfidence(ScoreCollection(items, fields, string.Empty, selector, index, structuralOnly: true));
     }
 
     internal const int HighConfidenceScore = 120;

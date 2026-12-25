@@ -17,9 +17,13 @@ namespace PSParseHTML.PowerShell;
 ///   <summary>Inspect the fields suggested for the highest-ranked repeated structure</summary>
 ///   <code>$candidate = Find-HtmlSelector -Content $html -Limit 1; $candidate.Fields</code>
 /// </example>
+/// <example>
+///   <summary>Learn selectors from one visible record and keep them as a recipe</summary>
+///   <code>Find-HtmlSelector -Url $url -Example @{ Title = 'Blue lamp'; Price = 12.5 } | Export-HtmlExtractionRecipe -Path .\products.json</code>
+/// </example>
 [Cmdlet(VerbsCommon.Find, "HtmlSelector", DefaultParameterSetName = ParameterSetContent)]
-[OutputType(typeof(HtmlDomSelectorCandidate))]
-public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
+[OutputType(typeof(HtmlDomSelectorCandidate), typeof(HtmlLearnedExtraction))]
+public sealed class CmdletFindHtmlSelector : AsyncUrlCmdlet {
     private const string ParameterSetContent = "Content";
     private const string ParameterSetFile = "File";
     private const string ParameterSetUrl = "Url";
@@ -43,6 +47,12 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
     [Parameter(Position = 1)]
     public string? Query { get; set; }
 
+    /// <summary>One or more records you can see on the page, as field names and values. Returns one learned item selector with
+    /// a rule for each field instead of ranked candidates.</summary>
+    [Parameter]
+    [ValidateNotNullOrEmpty]
+    public IDictionary[]? Example { get; set; }
+
     /// <summary>Base URL used to resolve relative link and image samples.</summary>
     [Parameter(ParameterSetName = ParameterSetContent)]
     [Parameter(ParameterSetName = ParameterSetFile)]
@@ -58,14 +68,6 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
     [ValidateRange(1, int.MaxValue)]
     public int Limit { get; set; } = 10;
 
-    /// <summary>Proxy server address used when downloading by URL.</summary>
-    [Parameter(ParameterSetName = ParameterSetUrl)]
-    public string? Proxy { get; set; }
-
-    /// <summary>Credentials used with the proxy server.</summary>
-    [Parameter(ParameterSetName = ParameterSetUrl)]
-    public PSCredential? ProxyCredential { get; set; }
-
     /// <summary>User-Agent header used when downloading <see cref="Url"/>.</summary>
     [Parameter(ParameterSetName = ParameterSetUrl)]
     public string? UserAgent { get; set; }
@@ -77,9 +79,17 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
 
     /// <inheritdoc />
     protected override async Task ProcessRecordAsync() {
-        ValidateProxy(Proxy, ProxyCredential);
+        ValidateUrlParameters(UserAgent, Header);
         string html = await ReadHtmlAsync().ConfigureAwait(false);
         Uri? sourceUri = ParameterSetName == ParameterSetUrl ? _effectiveUrl ?? Url : BaseUrl;
+        if (Example != null) {
+            if (!string.IsNullOrWhiteSpace(Query)) throw new PSArgumentException("Example cannot be combined with Query.");
+            HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(
+                html, HtmlDomPropertyMapConverter.ConvertExamples(Example), sourceUri, CreateCommandSource());
+            foreach (string warning in learned.Warnings) WriteWarning(warning);
+            WriteObject(learned);
+            return;
+        }
         WriteObject(
             HtmlDomExtraction.DiscoverSelectors(
                 html,
@@ -97,7 +107,7 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
         }
 
         if (ParameterSetName == ParameterSetUrl) {
-            using HttpClient client = HttpClientHelper.Create(Proxy, ProxyCredential, UserAgent, Header);
+            using HttpClient client = await CreateUrlClientAsync(UserAgent, Header).ConfigureAwait(false);
             HtmlHttpTextResult result = await HtmlUtilities.GetTextWithProperEncodingAsync(
                 client,
                 Url.ToString(),
@@ -116,11 +126,7 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
         };
         switch (ParameterSetName) {
             case ParameterSetUrl:
-                source.Url = Url;
-                source.UserAgent = UserAgent;
-                source.Proxy = Proxy;
-                source.UsesHeaders = Header != null;
-                source.UsesProxyCredential = ProxyCredential != null;
+                DescribeDownload(source, Url, UserAgent, Header);
                 break;
             case ParameterSetFile:
                 source.Path = Path.ToFullPath();

@@ -110,6 +110,21 @@ $snapshot = Invoke-HtmlRendering -Url $url -Snapshot
 $page = Get-HtmlPage -RenderedSnapshot $snapshot
 ```
 
+### Get a whole list from one example
+
+Copy the values of one record from the page. The other records come back with the same properties and types, without writing a selector:
+
+```powershell
+Select-HtmlData -Url https://books.toscrape.com -Example @{
+    Title = 'A Light in the Attic'
+    Price = 51.77
+}
+```
+
+A number in the example gives numbers in the output, a date gives dates. Run with
+`-Verbose` to see the selectors that were found, or save them as a recipe with
+[extraction by example](Guides/PowerShell.md#extraction-by-example).
+
 ### Read a page in C#
 
 ```csharp

@@ -34,15 +34,24 @@ namespace PSParseHTML.PowerShell;
 /// $result.DriftReport
 ///   </code>
 /// </example>
+/// <example>
+///   <summary>Save the rules learned from one visible record</summary>
+///   <code>Find-HtmlSelector -Content $html -Example @{ Name = 'Blue lamp'; Price = 12.5 } | Export-HtmlExtractionRecipe -Path .\products.json</code>
+/// </example>
 [Cmdlet(VerbsData.Export, "HtmlExtractionRecipe", DefaultParameterSetName = ParameterSetSource)]
 [OutputType(typeof(string))]
 public sealed class CmdletExportHtmlExtractionRecipe : AsyncPSCmdlet {
     private const string ParameterSetSource = "Source";
     private const string ParameterSetDom = "Dom";
+    private const string ParameterSetLearned = "Learned";
 
     /// <summary>Browserless data source to save as a recipe.</summary>
     [Parameter(Mandatory = true, ParameterSetName = ParameterSetSource, ValueFromPipeline = true, Position = 0)]
     public HtmlBrowserlessDataSource DataSource { get; set; } = null!;
+
+    /// <summary>Rules learned by Find-HtmlSelector -Example.</summary>
+    [Parameter(Mandatory = true, ParameterSetName = ParameterSetLearned, ValueFromPipeline = true)]
+    public HtmlLearnedExtraction LearnedExtraction { get; set; } = null!;
 
     /// <summary>Destination JSON recipe path.</summary>
     [Parameter(Mandatory = true, Position = 1)]
@@ -68,16 +77,19 @@ public sealed class CmdletExportHtmlExtractionRecipe : AsyncPSCmdlet {
 
     /// <summary>Minimum acceptable number of items when a DOM recipe is evaluated.</summary>
     [Parameter(ParameterSetName = ParameterSetDom)]
+    [Parameter(ParameterSetName = ParameterSetLearned)]
     [ValidateRange(0, int.MaxValue)]
     public int? MinimumItemCount { get; set; }
 
     /// <summary>Maximum acceptable number of items when a DOM recipe is evaluated.</summary>
     [Parameter(ParameterSetName = ParameterSetDom)]
+    [Parameter(ParameterSetName = ParameterSetLearned)]
     [ValidateRange(0, int.MaxValue)]
     public int? MaximumItemCount { get; set; }
 
     /// <summary>Accepted HTML used to capture DOM item structure and collection confidence in the saved recipe.</summary>
     [Parameter(ParameterSetName = ParameterSetDom)]
+    [Parameter(ParameterSetName = ParameterSetLearned)]
     [ValidateNotNull]
     public string? BaselineContent { get; set; }
 
@@ -92,11 +104,12 @@ public sealed class CmdletExportHtmlExtractionRecipe : AsyncPSCmdlet {
 
     /// <inheritdoc />
     protected override async Task ProcessRecordAsync() {
+        HtmlDomExtractionReportOptions counts = new() { MinimumItemCount = MinimumItemCount, MaximumItemCount = MaximumItemCount };
         HtmlBrowserlessExtractionRecipe recipe = ParameterSetName == ParameterSetDom
-            ? HtmlBrowserlessExtraction.CreateDomRecipe(ItemSelector!, HtmlDomPropertyMapConverter.Convert(Property!),
-                new HtmlDomExtractionReportOptions {
-                    MinimumItemCount = MinimumItemCount, MaximumItemCount = MaximumItemCount
-                }, BaseUrl)
+            ? HtmlBrowserlessExtraction.CreateDomRecipe(ItemSelector!, HtmlDomPropertyMapConverter.Convert(Property!), counts, BaseUrl)
+            : ParameterSetName == ParameterSetLearned
+            ? HtmlBrowserlessExtraction.CreateDomRecipe(
+                LearnedExtraction.ItemSelector, LearnedExtraction.Properties, counts, LearnedExtraction.BaseUri)
             : HtmlBrowserlessExtraction.CreateRecipe(DataSource, IncludeRawContent.IsPresent);
         if (BaselineContent != null) {
             recipe = HtmlBrowserlessExtraction.CaptureDomRecipeBaseline(recipe, BaselineContent);
