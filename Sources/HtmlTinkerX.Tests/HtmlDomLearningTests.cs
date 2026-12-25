@@ -349,6 +349,25 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_ReadsOnlyTheLabelledValueWhenAnotherOneFollows() {
+        const string html = "<p><b>A</b><i>Version: 1.4 | MIT</i></p><p><b>B</b><i>Version: 2.0 | beta | MIT</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Version", "1.4")));
+
+        Assert.Equal("2.0", Extract(html, learned).Records[1].Values["Version"]);
+    }
+
+    [Fact]
+    public void LearnFromExample_ChoosesBetweenEqualDatesWithTheNextExample() {
+        const string html = "<p><b>A</b><i>Created 21 Dec 2026, updated 21 Dec 2026</i></p><p><b>B</b><i>Created 20 Dec 2026, updated 5 Jan 2027</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, new[] {
+            Example(("Name", "A"), ("Date", new DateTime(2026, 12, 21))), Example(("Name", "B"), ("Date", new DateTime(2027, 1, 5))) });
+
+        Assert.Equal(new DateTime(2027, 1, 5), ((DateTimeOffset)Extract(html, learned).Records[1].Values["Date"]!).Date);
+    }
+
+    [Fact]
     public void LearnFromExample_FindsALabelledValueBetweenOtherValues() {
         const string html = "<p><b>A</b><i>By: ann | 12 downloads | Version: 1.4.0 | MIT</i></p><p><b>B</b><i>By: bob, eve | 7 downloads | Version: 2.0.1-beta | Apache</i></p>";
 
