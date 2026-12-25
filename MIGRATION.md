@@ -8,7 +8,7 @@ HtmlTinkerX now uses OfficeIMO 4. Projects that also reference OfficeIMO package
 
 ## After 4.0.0
 
-- Suggested fields from `Find-HtmlSelector` return repeated siblings, such as tags, as one list. Names such as `Link2` and `Link3` become a single `Link` field with `All = $true` on pages where the number of siblings varies.
+- Suggested fields from `Find-HtmlSelector` return repeated siblings, such as tags, as one list. Names such as `Link2` and `Link3` become a single `Link` field with `All = $true` when the number of siblings clearly varies. Table cells, and siblings where only the last one is sometimes missing, stay separate fields.
 - `Select-HtmlData -Property` and `Export-HtmlExtractionRecipe -Property` stop on a setting they do not know. `Type = [decimal]` used to be ignored and returned text; use `DataType`.
 - Regenerate suggested commands that you saved earlier if they contain text from a page. Typographic quotes in that text are now escaped, so they can no longer end a string.
 

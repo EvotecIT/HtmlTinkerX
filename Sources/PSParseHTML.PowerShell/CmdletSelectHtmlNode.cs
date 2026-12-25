@@ -45,6 +45,7 @@ public sealed class CmdletSelectHtmlNode : AsyncPSCmdlet {
 
     /// <summary>Builds a contains() predicate for attribute matching.</summary>
     [Parameter(ParameterSetName = ParameterSetPredicate)]
+    [Alias("Con", "Cont")]
     public SwitchParameter Contains { get; set; }
 
     /// <summary>Builds a starts-with() predicate for attribute matching.</summary>

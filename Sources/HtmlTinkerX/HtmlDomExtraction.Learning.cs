@@ -11,7 +11,7 @@ namespace HtmlTinkerX;
 
 /// <summary>Learns record and field selectors from example values that are visible on the page.</summary>
 public static partial class HtmlDomExtraction {
-    private const string UnsignedNumberPattern = @"\d+(?:[ '\u2019]\d{3}(?!\d)|[.,]\d+)*";
+    private const string UnsignedNumberPattern = @"\d+(?:[ \u00A0\u202F'\u2019]\d{3}(?!\d)|[.,]\d+)*";
     // First number in a text, with grouped thousands and decimals in any common notation. A hyphen inside a code such as
     // SKU-15 is not a sign.
     private const string NumberPattern = @"(?:(?<![\p{L}\d])[-+\u2212])?" + UnsignedNumberPattern;
@@ -30,6 +30,7 @@ public static partial class HtmlDomExtraction {
     // A record can continue in this many siblings after the element that starts it.
     private const int MaximumSiblingSteps = 3;
     private const string PeriodicSelector = ":nth-child(";
+    private const int MaximumExampleItems = 10;
     private const int CoverageSampleSize = 60;
     private const int FinalSampleSize = 2000;
     private const int MaximumContextLength = 80;
@@ -505,17 +506,23 @@ public static partial class HtmlDomExtraction {
         double evidence = items.Count == 1 ? 0.4 : 1 - (0.5 / (items.Count + 1));
         if (evidence <= scoreToBeat) return null;
 
+        HashSet<int> starts = new(items.Select(index.GetPosition));
         IElement[] exampleItems = new IElement[examples.Count];
         exampleItems[0] = item;
         for (int example = 1; example < examples.Count; example++) {
             int[][] positions = matches[example].Values.Select(field => GetSortedPositions(index, field)).ToArray();
-            IElement? found = items.FirstOrDefault(candidate => candidate != item
-                && positions.All(field => GetRecordElements(index, candidate, siblingSteps).Any(part => index.ContainsAny(part, field))));
-            if (found == null) return null;
-            exampleItems[example] = found;
+            IElement[] found = items.Where(candidate => candidate != item
+                && positions.All(field => GetRecordElements(index, candidate, siblingSteps).Any(part => index.ContainsAny(part, field)))).Take(MaximumExampleItems).ToArray();
+            if (found.Length == 0) return null;
+            // A short example such as Stock = 3 can also match an unrelated value, so take the record the same rules can read.
+            exampleItems[example] = found.Length == 1 ? found[0] : found.FirstOrDefault(candidate => {
+                IElement[] known = exampleItems.Take(example).Concat(new[] { candidate }).ToArray();
+                IReadOnlyDictionary<string, object?>[] shown = examples.Take(example + 1).ToArray();
+                return examples[example].Keys.All(name =>
+                    FindBestRule(index, name, known, known, shown, matches[0][name], baseUri, siblingSteps, starts, GetItemQualifier(selector)) != null);
+            }) ?? found[0];
         }
 
-        HashSet<int> starts = new(items.Select(index.GetPosition));
         // An item that is also the next part of a record means the selector does not mark where records start.
         if (siblingSteps > 0 && (exampleItems.Any(start => CrossesRecord(index, start, siblingSteps, starts))
             || 2 * items.Count(start => CrossesRecord(index, start, siblingSteps, starts)) > items.Count)) return null;
@@ -681,11 +688,16 @@ public static partial class HtmlDomExtraction {
                 .FirstOrDefault();
             if (expected == null) continue;
             object? actual = ReadLearnedValue(index, exampleItems[example], definition, name, baseUri);
-            object?[] actualValues = definition.All ? actual as object?[] ?? Array.Empty<object?>() : new[] { actual };
+            List<object?> actualValues = new(definition.All ? actual as object?[] ?? Array.Empty<object?>() : new[] { actual });
             // URL attributes are read as absolute URLs, and the example may show the link the way the page writes it.
             bool isUrl = definition.ResolveUrl || (definition.Attribute != null && IsUriAttribute(definition.Attribute));
-            if (!GetExampleValues(expected).All(value => actualValues.Any(item => IsExampleValue(value!, item)
-                || (isUrl && value is (string or Uri) && IsExampleValue(ResolveUrl(FormatExampleText(value), baseUri), item))))) return false;
+            foreach (object? value in GetExampleValues(expected)) {
+                int found = actualValues.FindIndex(item => IsExampleValue(value!, item)
+                    || (isUrl && value is (string or Uri) && IsExampleValue(ResolveUrl(FormatExampleText(value), baseUri), item)));
+                if (found < 0) return false;
+                // A value shown twice has to be there twice.
+                actualValues.RemoveAt(found);
+            }
         }
 
         return true;
@@ -720,7 +732,7 @@ public static partial class HtmlDomExtraction {
             string fieldSelector = Regex.Replace(rule.Definition.Selector, "::text$", string.Empty);
             if (fieldSelector.Length == 0) continue;
             LearnedCandidate? refined = EvaluateItemSelector(
-                index, $"{best.Selector}:has({fieldSelector})", best.ExampleItem, 0, examples, matches, baseUri, siblingSteps: best.SiblingSteps);
+                index, $"{best.Selector}:has({fieldSelector})", best.ExampleItem, 0, examples, matches, baseUri, sampleSize: FinalSampleSize, siblingSteps: best.SiblingSteps);
             if (refined != null && refined.Count > 1 && refined.Coverage > result.Coverage + 0.0001
                 && KeepsEveryRecord(index, best, refined.Selector, baseUri)) {
                 result = refined;

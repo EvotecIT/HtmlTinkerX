@@ -122,7 +122,11 @@ public sealed class HtmlFetchHandler : DelegatingHandler {
                     Policy.OnRetry?.Invoke(uri.Host, "resumed after " + (failure.Provider ?? failure.Kind.ToString()));
                     continue;
                 }
-                if (action == HtmlBlockedAction.Render) return await RenderAsync(request, cancellationToken).ConfigureAwait(false);
+                // A browser may show the page with its own session, so the answer is not shared through an address-keyed cache either.
+                if (action == HtmlBlockedAction.Render) {
+                    resumed();
+                    return await RenderAsync(request, cancellationToken).ConfigureAwait(false);
+                }
                 throw new HtmlHttpException(HtmlResponseClassifier.Describe(failure, null, contentType), failure);
             }
 

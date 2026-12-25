@@ -436,11 +436,14 @@ public static partial class HtmlDomExtraction {
             if (!fields.ContainsKey(group.Key.Selector + "\n" + group.Key.Attribute)
                 && group.Select(static field => field.Value.ItemMatchCount).Distinct().Count() == 1) continue;
             FieldAccumulator merged = new(group.Key.Selector, group.Key.Attribute, group.First().Value.Element);
-            List<int> matchCounts = new();
+            List<int> siblingCounts = new();
             for (int itemIndex = 0; itemIndex < sampleItemCount; itemIndex++) {
                 IElement item = items[itemIndex];
                 int matchCount = 0;
+                int siblingCount = 0;
                 foreach (IElement element in index.Select(item, merged.Selector) ?? Array.Empty<IElement>()) {
+                    // An empty value is still a sibling, so it does not make the count look like it varies.
+                    siblingCount++;
                     FieldObservation? observation = CreateFieldObservations(item, element, baseUri, index)
                         .FirstOrDefault(candidate => candidate.Attribute.Equals(merged.Attribute, StringComparison.Ordinal));
                     if (observation == null) continue;
@@ -452,15 +455,15 @@ public static partial class HtmlDomExtraction {
                     }
                 }
 
+                if (siblingCount > 0) siblingCounts.Add(siblingCount);
                 if (matchCount == 0) continue;
-                matchCounts.Add(matchCount);
                 merged.ItemMatchCount++;
                 merged.TotalMatchCount += matchCount;
                 merged.MultiplePerItem |= matchCount > 1;
             }
 
-            int distinctCounts = matchCounts.Distinct().Count();
-            bool usuallyRepeats = matchCounts.Count(static count => count > 1) >= matchCounts.Count * 0.8;
+            int distinctCounts = siblingCounts.Distinct().Count();
+            bool usuallyRepeats = siblingCounts.Count(static count => count > 1) >= siblingCounts.Count * 0.8;
             if (distinctCounts < 2 || (distinctCounts == 2 && usuallyRepeats)) continue;
             merged.IsSiblingList = true;
             foreach (KeyValuePair<string, FieldAccumulator> field in group) fields.Remove(field.Key);

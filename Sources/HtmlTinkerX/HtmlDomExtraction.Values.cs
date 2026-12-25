@@ -48,7 +48,7 @@ public static partial class HtmlDomExtraction {
         string separator = culture.NumberFormat.NumberGroupSeparator;
         if (separator is not ("." or ",")) return true;
         string[] parts = text.Split(new[] { culture.NumberFormat.NumberDecimalSeparator }, StringSplitOptions.None);
-        string[] groups = parts[0].TrimStart('-', '+').Split(separator[0]);
+        string[] groups = parts[0].Trim('-', '+').Split(separator[0]);
         // Groups of two before the last one are used for large numbers in India.
         return !parts.Skip(1).Any(part => part.Contains(separator))
             && (groups.Length == 1 || (groups[0].Length is >= 1 and <= 3 && groups[groups.Length - 1].Length == 3

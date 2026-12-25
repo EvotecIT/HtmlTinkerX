@@ -126,19 +126,7 @@ public sealed class CmdletFindHtmlSelector : AsyncUrlCmdlet {
         };
         switch (ParameterSetName) {
             case ParameterSetUrl:
-                source.Url = Url;
-                source.UserAgent = UserAgent;
-                source.Proxy = FirstProxy;
-                source.UsesHeaders = Header != null;
-                source.UsesProxyCredential = ProxyCredential != null;
-                source.RetryCount = MyInvocation.BoundParameters.ContainsKey(nameof(RetryCount)) ? RetryCount : null;
-                source.BrowserHeaders = BrowserHeaders;
-                source.RenderWhenBlocked = RenderWhenBlocked;
-                source.ResumeInBrowser = ResumeInBrowser;
-                source.ResumeTimeoutSeconds = MyInvocation.BoundParameters.ContainsKey(nameof(ResumeTimeoutSeconds)) ? ResumeTimeoutSeconds : null;
-                source.ReplayCache = string.IsNullOrWhiteSpace(ReplayCache) ? null : ReplayCache!.ToFullPath();
-                source.UsesProxyVariable = Proxy?.Length > 1;
-                source.UsesCdpEndpointUrl = !string.IsNullOrWhiteSpace(CdpEndpointUrl);
+                DescribeDownload(source, Url, UserAgent, Header);
                 break;
             case ParameterSetFile:
                 source.Path = Path.ToFullPath();

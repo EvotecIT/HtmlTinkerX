@@ -191,6 +191,66 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_ReadsNumbersGroupedWithNonbreakingSpaces() {
+        const string html = "<p><b>A</b><input value='1234'></p><p><b>B</b><input value='1&#160;234'></p><p><b>C</b><input value='5&#8239;678'></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Value", 1234)));
+
+        Assert.Equal(new object?[] { 1234, 1234, 5678 }, Extract(html, learned).Records.Select(static record => record.Values["Value"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_FindsTheRecordAPartialSecondExampleDescribes() {
+        const string html = """
+            <ul><li class="r"><b data-ordinal="9">A</b><span class="stock">1</span></li>
+            <li class="r"><b data-ordinal="3">B</b><span class="stock">4</span></li>
+            <li class="r"><b data-ordinal="8">C</b><span class="stock">3</span></li></ul>
+            """;
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, new[] { Example(("Name", "A"), ("Stock", 1)), Example(("Stock", 3)) });
+
+        Assert.Equal(new object?[] { 1, 4, 3 }, Extract(html, learned).Records.Select(static record => record.Values["Stock"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_ReadsBothValuesOfAListThatShowsOneTwice() {
+        const string html = "<p><b>A</b><i class='tag'>sale</i><i class='tag'>sale</i></p><p><b>B</b><i class='tag'>new</i><i class='tag'>oak</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Tags", new[] { "sale", "sale" })));
+
+        Assert.Equal(new[] { "new", "oak" }, (object?[])Extract(html, learned).Records[1].Values["Tags"]!);
+    }
+
+    [Fact]
+    public void LearnFromExample_KeepsTheTypeOfEveryRecordWhenAHeaderIsLeftOut() {
+        string html = "<ul><li class='r'>Header</li>" + string.Concat(Enumerable.Range(0, 203).Select(static number =>
+            $"<li class='r'><h3>Item {(char)('a' + (number % 26))}{(char)('a' + (number / 26))}</h3><i>{(number == 1 ? "1.50" : "1")}</i></li>")) + "</ul>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "Item aa"), ("Value", 1)));
+
+        Assert.Equal(203, learned.ItemCount);
+        Assert.Equal(1.5m, Extract(html, learned).Records[1].Values["Value"]);
+    }
+
+    [Fact]
+    public void ExtractReport_ReadsATrailingMinusAfterAPattern() {
+        HtmlDomExtractionReport report = HtmlDomExtraction.ExtractReport("<p>1,234-</p>", "p",
+            new Dictionary<string, HtmlDomFieldDefinition> { ["Value"] = new() { Pattern = "^(.+)$", DataType = typeof(decimal), Culture = "en-US" } });
+
+        Assert.Equal(-1234m, Assert.Single(report.Records).Values["Value"]);
+    }
+
+    [Fact]
+    public void DiscoverSelectors_KeepsColumnsWhenOnlyAValueIsEmpty() {
+        string html = "<main>" + string.Concat(Enumerable.Range(1, 3).Select(static number =>
+            $"<article class='card'><h3>Title {number}</h3><a href='/a{number}'>x</a><a href='{(number == 1 ? "" : "/b" + number)}'>y</a></article>")) + "</main>";
+
+        HtmlDomSelectorCandidate card = HtmlDomExtraction.DiscoverSelectors(html).First(static candidate => candidate.Selector.Contains("card"));
+
+        Assert.DoesNotContain(card.Fields, static field => field.MultiplePerItem);
+    }
+
+    [Fact]
     public void LearnFromExample_IgnoresLinksThatCannotBeResolved() {
         string html = "<a href='//'>x</a><a href='http://'>y</a>" + Rows(new[] { ("A", "z"), ("B", "w") });
 

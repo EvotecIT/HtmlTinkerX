@@ -186,8 +186,11 @@ public sealed class CmdletSelectHtmlData : AsyncUrlCmdlet {
         string html = await ReadHtmlAsync().ConfigureAwait(false);
         Uri? baseUri = BaseUrl ?? (ParameterSetName == ParameterSetUrl ? _effectiveUrl ?? Url : null);
         if (Example != null) {
+            HtmlDomCommandSource source = new() { BaseUri = BaseUrl };
+            if (ParameterSetName == ParameterSetUrl) DescribeDownload(source, Url, UserAgent, Header);
+            else if (ParameterSetName == ParameterSetFile) source.Path = Path.ToFullPath();
             HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(
-                html, HtmlDomPropertyMapConverter.ConvertExamples(Example), baseUri);
+                html, HtmlDomPropertyMapConverter.ConvertExamples(Example), baseUri, source);
             WriteVerbose($"Learned {learned.ItemCount} record(s) with {learned.Confidence} confidence:{Environment.NewLine}{learned.SuggestedCommand}");
             foreach (string warning in learned.Warnings) WriteWarning(warning);
             WriteReport(HtmlDomExtraction.ExtractReport(html, learned.ItemSelector, learned.Properties, CreateReportOptions(), baseUri));

@@ -237,6 +237,27 @@ public sealed class HtmlFetchHandlerTests {
     }
 
     [Fact]
+    public async Task PagesRenderedInABrowserAreNotStoredForReplay() {
+        string directory = Path.Combine(Path.GetTempPath(), "htmltinkerx-replay-" + Guid.NewGuid().ToString("N"));
+        bool block = true;
+        try {
+            using HttpClient client = Client(new Callback(_ => new HttpResponseMessage(block ? HttpStatusCode.Forbidden : HttpStatusCode.OK) {
+                Content = new StringContent(block ? AkamaiBlockPage : "<main>Public</main>", Encoding.UTF8, "text/html")
+            }), new HtmlFetchPolicy {
+                ReplayCache = new HtmlReplayCache(directory),
+                OnBlocked = (_, _, _) => Task.FromResult(HtmlBlockedAction.Render),
+                Renderer = (uri, _) => Task.FromResult(new HtmlRenderedPage("<main>Signed-in account</main>", uri))
+            });
+
+            Assert.Contains("Signed-in", await client.GetStringAsync("https://publisher.example/article"));
+            block = false;
+            Assert.Contains("Public", await client.GetStringAsync("https://publisher.example/article"));
+        } finally {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task NotModifiedWithAnEntityTagCannotConfirmABodyStoredWithoutOne() {
         int calls = 0;
         using HttpClient client = Client(new Callback(request => {

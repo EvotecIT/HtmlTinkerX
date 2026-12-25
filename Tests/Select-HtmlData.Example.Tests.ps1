@@ -30,6 +30,15 @@ Describe 'Extraction by example' {
         ($warnings -join "`n") | Should -Match 'div\.tile'
     }
 
+    It 'writes a verbose command that reads the same file' {
+        $path = Join-Path $TestDrive 'page.html'
+        Set-Content -Path $path -Value $Page
+        $verbose = Select-HtmlData -Path $path -Example @{ Name = 'Desk'; Price = 1080.5 } -Verbose 4>&1 | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }
+
+        $command = ($verbose.Message -join "`n") -replace '(?s)^.*?(Select-HtmlData )', '$1'
+        @(& ([scriptblock]::Create($command))).Name | Should -Be 'Desk', 'Chair', 'Lamp'
+    }
+
     It 'warns when a recipe still finds records but its saved checks fail' {
         $recipe = Join-Path $TestDrive 'checked.json'
         Export-HtmlExtractionRecipe -Path $recipe -ItemSelector '.card' -Property @{ Name = 'a'; Tag = '.tag' } -BaselineContent $Page -MinimumItemCount 3
