@@ -21,7 +21,7 @@ public static partial class HtmlDomExtraction {
     private static readonly string[] NumberCultures = { string.Empty, "de-DE", "pl-PL", "de-CH" };
     // A complete date with a four-digit year: 2026-12-21, 21.12.2026, 21 December 2026 or Dec 21, 2026, with or without a time.
     private const string DatePattern =
-        @"(?<![\p{L}\d./-])(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\.? \p{L}{3,12},? \d{4}|\p{L}{3,12} \d{1,2},? \d{4})(?!\d)(?:,?[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?: ?[AaPp][Mm])?(?: ?(?:Z|GMT|[+-]\d{2}:?\d{2})(?![\p{L}\d]))?)?";
+        @"(?<![\p{L}\d./-])(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\.? \p{L}{3,12},? \d{4}|\p{L}{3,12} \d{1,2},? \d{4})(?!\d)(?:,?[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?: ?[AaPp][Mm])?(?: ?(?:Z|GMT|[+-]\d{2}:?\d{2})(?![\p{L}\d]))?)?";
     // Month first, day first, and month names in the languages whose numbers are recognised.
     private static readonly string[] DateCultures = { string.Empty, "en-GB", "de-DE", "pl-PL", "fr-FR" };
     private const int MaximumSkippedDates = 2;
@@ -354,7 +354,7 @@ public static partial class HtmlDomExtraction {
             string content = index.GetText(element);
             // A parent repeats its child's text, so the innermost element is the one worth learning.
             if (content.Length <= MaximumNumberTextLength
-                && !element.Children.Any(child => DateCultures.Any(culture => FindDatePosition(index.GetText(child), culture, value) >= 0))) {
+                && !element.Children.Any(child => DateCultures.Any(culture => FindDatePosition(index.GetText(child), culture, value, out _) >= 0))) {
                 AddDateMatches(matches, element, content, value);
             }
         }
@@ -367,10 +367,10 @@ public static partial class HtmlDomExtraction {
         DateTime date = value is DateTimeOffset offset ? offset.Date : (DateTime)value;
         HashSet<int> positions = new();
         foreach (string culture in DateCultures) {
-            int skipped = FindDatePosition(text, culture, value);
+            int skipped = FindDatePosition(text, culture, value, out bool hasMonthName);
             // Another culture is worth trying when it finds the date elsewhere in the text, or when the example leaves the
-            // order open, as 04/04/2026 does. The other examples and records then decide.
-            if (skipped < 0 || (!positions.Add(skipped) && date.Day != date.Month)) continue;
+            // order or language open, as 04/04/2026 and 21 April 2026 do. The other examples and records then decide.
+            if (skipped < 0 || (!positions.Add(skipped) && date.Day != date.Month && !hasMonthName)) continue;
             matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition {
                 DataType = typeof(DateTimeOffset),
                 Pattern = skipped == 0 ? DatePattern : $"^(?:.*?(?>{DatePattern})){{{skipped}}}.*?({DatePattern})",
@@ -379,15 +379,18 @@ public static partial class HtmlDomExtraction {
         }
     }
 
-    private static int FindDatePosition(string text, string culture, object value) {
+    private static int FindDatePosition(string text, string culture, object value, out bool hasMonthName) {
+        hasMonthName = false;
         if (text.Length > MaximumNumberTextLength || !text.Any(char.IsDigit)) return -1;
         CultureInfo format = CultureInfo.GetCultureInfo(culture);
-        return Regex.Matches(text, DatePattern, RegexOptions.CultureInvariant, TextPatternTimeout)
+        List<Match> dates = Regex.Matches(text, DatePattern, RegexOptions.CultureInvariant, TextPatternTimeout)
             .Cast<Match>()
             .Take(MaximumSkippedDates + 1)
-            .ToList()
-            .FindIndex(match => DateTimeOffset.TryParse(match.Value, format,
+            .ToList();
+        int position = dates.FindIndex(match => DateTimeOffset.TryParse(match.Value, format,
                 DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeUniversal, out DateTimeOffset date) && IsSameDate(value, date));
+        hasMonthName = position >= 0 && Regex.IsMatch(dates[position].Value, @"\p{L}{3}", RegexOptions.CultureInvariant, TextPatternTimeout);
+        return position;
     }
 
     // An example without a time matches any time on that day, because pages often show the day and store the time.

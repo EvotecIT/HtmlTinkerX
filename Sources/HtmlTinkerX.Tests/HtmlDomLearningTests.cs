@@ -283,18 +283,31 @@ public class HtmlDomLearningTests {
     }
 
     [Theory]
-    [InlineData("Updated: 2027-01-05T10:30:00+02:00")]
-    [InlineData("Updated: 2027-01-05T08:30:00Z")]
-    [InlineData("Updated: 5 January 2027 08:30 GMT by bob")]
-    [InlineData("Updated: 2027-01-05 10:30:00.250 +0200")]
-    public void LearnFromExample_KeepsTheTimeZoneOfADateInsideText(string second) {
+    [InlineData("Updated: 2027-01-05T10:30:00+02:00", 0)]
+    [InlineData("Updated: 2027-01-05T08:30:00Z", 0)]
+    [InlineData("Updated: 5 January 2027 08:30 GMT by bob", 0)]
+    [InlineData("Updated: 2027-01-05 10:30:00.250 +0200", 250)]
+    [InlineData("Updated: 2027-01-05T10:30:00.25000000+02:00", 250)]
+    public void LearnFromExample_KeepsTheTimeZoneOfADateInsideText(string second, int milliseconds) {
         string html = $"<p><b>A</b><i>Updated: 2026-12-21T10:30:00+02:00</i></p><p><b>B</b><i>{second}</i></p>";
 
         HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 12, 21))));
         IReadOnlyList<HtmlDomExtractionRecord> records = Extract(html, learned).Records;
 
         Assert.Equal(new DateTime(2026, 12, 21, 8, 30, 0), ((DateTimeOffset)records[0].Values["Date"]!).UtcDateTime);
-        Assert.Equal(new DateTime(2027, 1, 5, 8, 30, 0), ((DateTimeOffset)records[1].Values["Date"]!).UtcDateTime, TimeSpan.FromSeconds(1));
+        Assert.Equal(new DateTime(2027, 1, 5, 8, 30, 0, milliseconds), ((DateTimeOffset)records[1].Values["Date"]!).UtcDateTime);
+    }
+
+    [Theory]
+    [InlineData("5 Mai 2027", "de-DE")]
+    [InlineData("5 May 2027", null)]
+    public void LearnFromExample_ReadsMonthNamesInTheLanguageOfTheOtherRecords(string second, string? culture) {
+        string html = $"<p><b>A</b><i>Stand: 21 April 2026</i></p><p><b>B</b><i>Stand: {second}</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 4, 21))));
+
+        Assert.Equal(new DateTime(2027, 5, 5), ((DateTimeOffset)Extract(html, learned).Records[1].Values["Date"]!).Date);
+        Assert.Equal(culture, learned.Fields.Single(static field => field.Name == "Date").Definition.Culture);
     }
 
     [Fact]
