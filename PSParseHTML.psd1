@@ -9,7 +9,7 @@
     FormatsToProcess     = @('PSParseHTML.Format.ps1xml')
     FunctionsToExport    = @()
     GUID                 = 'f0387960-7034-4918-a1e1-d5847cbf90df'
-    ModuleVersion        = '4.0.0'
+    ModuleVersion        = '4.0.1'
     PowerShellVersion    = '5.1'
     PrivateData          = @{
         PSData = @{

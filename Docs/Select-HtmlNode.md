@@ -76,7 +76,7 @@ Builds a contains() predicate for attribute matching.
 ```yaml
 Type: SwitchParameter
 Parameter Sets: Predicate
-Aliases: None
+Aliases: Con, Cont
 Possible values:
 
 Required: False
@@ -92,7 +92,7 @@ HtmlAgilityPack node, document, or raw HTML content to search.
 ```yaml
 Type: Object
 Parameter Sets: XPath, Predicate
-Aliases: None
+Aliases: Content
 Possible values:
 
 Required: True

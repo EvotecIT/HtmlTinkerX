@@ -14,6 +14,11 @@ Saves a browserless extraction recipe from a discovered data source or DOM field
 Export-HtmlExtractionRecipe [-DataSource] <HtmlBrowserlessDataSource> [-Path] <string> [-IncludeRawContent] [-AcceptedResult <HtmlBrowserlessExtractionResult>] [-PassThru] [<CommonParameters>]
 ```
 
+### Learned
+```powershell
+Export-HtmlExtractionRecipe [-Path] <string> -LearnedExtraction <HtmlLearnedExtraction> [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaselineContent <string>] [-PassThru] [<CommonParameters>]
+```
+
 ### Dom
 ```powershell
 Export-HtmlExtractionRecipe [-Path] <string> -ItemSelector <string> -Property <IDictionary> [-BaseUrl <uri>] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaselineContent <string>] [-PassThru] [<CommonParameters>]
@@ -50,6 +55,12 @@ $result.DriftReport
 ```
 
 
+### EXAMPLE 4
+```powershell
+Find-HtmlSelector -Content $html -Example @{ Name = 'Blue lamp'; Price = 12.5 } | Export-HtmlExtractionRecipe -Path .\products.json
+```
+
+
 ## PARAMETERS
 
 ### -AcceptedResult
@@ -73,7 +84,7 @@ Accepted HTML used to capture DOM item structure and collection confidence in th
 
 ```yaml
 Type: String
-Parameter Sets: Dom
+Parameter Sets: Learned, Dom
 Aliases: None
 Possible values:
 
@@ -148,12 +159,28 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -LearnedExtraction
+Rules learned by Find-HtmlSelector -Example.
+
+```yaml
+Type: HtmlLearnedExtraction
+Parameter Sets: Learned
+Aliases: None
+Possible values:
+
+Required: True
+Position: named
+Default value: None
+Accept pipeline input: True (ByValue)
+Accept wildcard characters: False
+```
+
 ### -MaximumItemCount
 Maximum acceptable number of items when a DOM recipe is evaluated.
 
 ```yaml
 Type: Int32
-Parameter Sets: Dom
+Parameter Sets: Learned, Dom
 Aliases: None
 Possible values:
 
@@ -169,7 +196,7 @@ Minimum acceptable number of items when a DOM recipe is evaluated.
 
 ```yaml
 Type: Int32
-Parameter Sets: Dom
+Parameter Sets: Learned, Dom
 Aliases: None
 Possible values:
 
@@ -185,7 +212,7 @@ Writes the recipe path to the pipeline.
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: Source, Dom
+Parameter Sets: Source, Learned, Dom
 Aliases: None
 Possible values:
 
@@ -201,7 +228,7 @@ Destination JSON recipe path.
 
 ```yaml
 Type: String
-Parameter Sets: Source, Dom
+Parameter Sets: Source, Learned, Dom
 Aliases: OutFile
 Possible values:
 

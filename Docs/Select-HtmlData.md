@@ -11,22 +11,22 @@ Selects normalized structured data, links, assets, tokens, forms, and app state 
 ## SYNTAX
 ### Node (Default)
 ```powershell
-Select-HtmlData [-HtmlNode] <Object> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [<CommonParameters>]
+Select-HtmlData [-HtmlNode] <Object> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-Example <IDictionary[]>] [-Recipe <string>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [<CommonParameters>]
 ```
 
 ### Content
 ```powershell
-Select-HtmlData -Content <string> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [<CommonParameters>]
+Select-HtmlData -Content <string> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-Example <IDictionary[]>] [-Recipe <string>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [<CommonParameters>]
 ```
 
 ### File
 ```powershell
-Select-HtmlData -Path <string> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [<CommonParameters>]
+Select-HtmlData -Path <string> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-Example <IDictionary[]>] [-Recipe <string>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [<CommonParameters>]
 ```
 
 ### Url
 ```powershell
-Select-HtmlData -Url <uri> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-UserAgent <string>] [-Header <hashtable>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [-RetryCount <int>] [-BrowserHeaders] [-RenderWhenBlocked] [-ResumeInBrowser] [-ResumeTimeoutSeconds <int>] [-CdpEndpointUrl <string>] [-ReplayCache <string>] [<CommonParameters>]
+Select-HtmlData -Url <uri> [-Kind <string[]>] [-ItemSelector <string>] [-Property <IDictionary>] [-Example <IDictionary[]>] [-Recipe <string>] [-AsExtractionReport] [-MinimumItemCount <Int32>] [-MaximumItemCount <Int32>] [-BaseUrl <uri>] [-UserAgent <string>] [-Header <hashtable>] [-Proxy <string[]>] [-ProxyCredential <pscredential>] [-RetryCount <int>] [-BrowserHeaders] [-RenderWhenBlocked] [-ResumeInBrowser] [-ResumeTimeoutSeconds <int>] [-CdpEndpointUrl <string>] [-ReplayCache <string>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -36,23 +36,40 @@ Selects normalized structured data, links, assets, tokens, forms, and app state 
 
 ### EXAMPLE 1
 ```powershell
-Select-HtmlData -Url https://example.org -BaseUrl https://example.org
+Select-HtmlData -Url https://books.toscrape.com -Example @{
+    Title = 'A Light in the Attic'
+    Price = 51.77
+}
 ```
 
+The values identify one record on the page. Every similar record is returned. Price is a decimal because the example is a number.
 
 ### EXAMPLE 2
 ```powershell
-Select-HtmlData -Content $html -Kind JsonLd,OpenGraph,Meta,Microdata
+Find-HtmlSelector -Url $url -Example @{ Title = 'A Light in the Attic'; Price = 51.77 } | Export-HtmlExtractionRecipe -Path .\books.json
+Select-HtmlData -Url $url -Recipe .\books.json
 ```
 
 
 ### EXAMPLE 3
 ```powershell
-Select-HtmlNode -Content $html -XPath '//head' | Select-HtmlData -Kind HeadLink,Meta
+Select-HtmlData -Url https://example.org -BaseUrl https://example.org
 ```
 
 
 ### EXAMPLE 4
+```powershell
+Select-HtmlData -Content $html -Kind JsonLd,OpenGraph,Meta,Microdata
+```
+
+
+### EXAMPLE 5
+```powershell
+Select-HtmlNode -Content $html -XPath '//head' | Select-HtmlData -Kind HeadLink,Meta
+```
+
+
+### EXAMPLE 6
 ```powershell
 Select-HtmlData -Url https://example.org/products -ItemSelector '.product-card' -Property @{
     Name = '.product-title'
@@ -62,7 +79,7 @@ Select-HtmlData -Url https://example.org/products -ItemSelector '.product-card' 
 ```
 
 
-### EXAMPLE 5
+### EXAMPLE 7
 ```powershell
 Select-HtmlData -Content $html -ItemSelector '.product-card' -Property @{
     Name = @{ Selector = '.product-title'; Required = $true; TreatEmptyAsMissing = $true }
@@ -72,7 +89,7 @@ Select-HtmlData -Content $html -ItemSelector '.product-card' -Property @{
 
 Price values such as 1234,50 become decimal values. Invalid prices and missing names raise an error identifying the field and item.
 
-### EXAMPLE 6
+### EXAMPLE 8
 ```powershell
 $report = Select-HtmlData -Content $html -ItemSelector '.product-card' -Property @{
     Name = @{ Selector = '.product-title'; Required = $true }
@@ -87,7 +104,7 @@ Missing required fields, invalid values, and count changes are reported. Inspect
 ## PARAMETERS
 
 ### -AsExtractionReport
-Return a single extraction report with records, selector provenance, and field quality checks. Requires ItemSelector and Property.
+Return a single extraction report with records, selector provenance, and field quality checks. Requires Example, Recipe, or ItemSelector and Property.
 
 ```yaml
 Type: SwitchParameter
@@ -163,6 +180,24 @@ Required: True
 Position: named
 Default value: None
 Accept pipeline input: True (ByValue, ByPropertyName)
+Accept wildcard characters: False
+```
+
+### -Example
+One record you can see on the page, as field names and values. The matching elements are found for you and every
+similar record is returned. Text, numbers, dates and URLs are supported; numbers and dates are returned as such.
+An array returns every value of a field, such as tags. Give a second record when one value appears in several places.
+
+```yaml
+Type: IDictionary[]
+Parameter Sets: Node, Content, File, Url
+Aliases: None
+Possible values:
+
+Required: False
+Position: named
+Default value: None
+Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
@@ -281,9 +316,11 @@ Accept wildcard characters: False
 ### -Property
 Property-to-selector map used with ItemSelector.
 String values read trimmed text; a selector ending in ::text reads the element's own text and
-::attr(name) reads an attribute, for example 'a::attr(href)'. Hashtable values can specify Selector, Attribute,
-ValueKind, All, Required, DefaultValue, ResolveUrl, DataType, Culture, TreatEmptyAsMissing,
+::attr(name) reads an attribute, for example 'a::attr(href)'. A selector starting with + reads from the item's next sibling,
+for example '+ tr .score'. Hashtable values can specify Selector, Attribute,
+ValueKind, All, Required, DefaultValue, ResolveUrl, Pattern, DataType, Culture, TreatEmptyAsMissing,
 MinimumValueCount, or MaximumValueCount.
+Pattern is a regular expression applied before conversion; its first group, or the whole match, is kept.
 DataType accepts [string], [int], [long], [decimal], [bool], [DateTimeOffset], or an enum type.
 Conversion uses invariant culture by default; Culture can specify a name such as pl-PL.
 Required fields throw when missing. Invalid typed values report the property and item index.
@@ -322,6 +359,22 @@ Credentials used with the proxy server.
 
 ```yaml
 Type: PSCredential
+Parameter Sets: Node, Content, File, Url
+Aliases: None
+Possible values:
+
+Required: False
+Position: named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Recipe
+Path to a saved DOM extraction recipe to run against this page.
+
+```yaml
+Type: String
 Parameter Sets: Node, Content, File, Url
 Aliases: None
 Possible values:

@@ -19206,6 +19206,81 @@ Invoke-WebRequest -Uri https://portal.contoso.example/report -WebSession $webSes
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
       </command:syntaxItem>
+      <command:syntaxItem parameterSetName="Learned">
+        <maml:name>Export-HtmlExtractionRecipe</maml:name>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>BaselineContent</maml:name>
+          <maml:description>
+            <maml:para>Accepted HTML used to capture DOM item structure and collection confidence in the saved recipe.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="named" aliases="none">
+          <maml:name>LearnedExtraction</maml:name>
+          <maml:description>
+            <maml:para>Rules learned by Find-HtmlSelector -Example.</maml:para>
+          </maml:description>
+          <command:parameterValue required="true" variableLength="false">HtmlLearnedExtraction</command:parameterValue>
+          <dev:type>
+            <maml:name>HtmlLearnedExtraction</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>MaximumItemCount</maml:name>
+          <maml:description>
+            <maml:para>Maximum acceptable number of items when a DOM recipe is evaluated.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">Int32</command:parameterValue>
+          <dev:type>
+            <maml:name>Int32</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>MinimumItemCount</maml:name>
+          <maml:description>
+            <maml:para>Minimum acceptable number of items when a DOM recipe is evaluated.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">Int32</command:parameterValue>
+          <dev:type>
+            <maml:name>Int32</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>PassThru</maml:name>
+          <maml:description>
+            <maml:para>Writes the recipe path to the pipeline.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
+          <dev:type>
+            <maml:name>SwitchParameter</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="False" position="1" aliases="OutFile">
+          <maml:name>Path</maml:name>
+          <maml:description>
+            <maml:para>Destination JSON recipe path.</maml:para>
+          </maml:description>
+          <command:parameterValue required="true" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+      </command:syntaxItem>
       <command:syntaxItem parameterSetName="Dom">
         <maml:name>Export-HtmlExtractionRecipe</maml:name>
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
@@ -19379,6 +19454,18 @@ Invoke-WebRequest -Uri https://portal.contoso.example/report -WebSession $webSes
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
       </command:parameter>
+      <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="named" aliases="none">
+        <maml:name>LearnedExtraction</maml:name>
+        <maml:description>
+          <maml:para>Rules learned by Find-HtmlSelector -Example.</maml:para>
+        </maml:description>
+        <command:parameterValue required="true" variableLength="false">HtmlLearnedExtraction</command:parameterValue>
+        <dev:type>
+          <maml:name>HtmlLearnedExtraction</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
       <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
         <maml:name>MaximumItemCount</maml:name>
         <maml:description>
@@ -19485,6 +19572,13 @@ Invoke-WebRequest -Uri https://portal.contoso.example/report -WebSession $webSes
 } -BaselineContent $acceptedHtml -Path .\products.json&#xD;
 $result = Invoke-HtmlExtractionRecipe -Path .\products.json -Content $currentHtml&#xD;
 $result.DriftReport</dev:code>
+        <dev:remarks>
+          <maml:para></maml:para>
+        </dev:remarks>
+      </command:example>
+      <command:example>
+        <maml:title>Save the rules learned from one visible record</maml:title>
+        <dev:code>Find-HtmlSelector -Content $html -Example @{ Name = 'Blue lamp'; Price = 12.5 } | Export-HtmlExtractionRecipe -Path .\products.json</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
         </dev:remarks>
@@ -22863,6 +22957,19 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Example</maml:name>
+          <maml:description>
+            <maml:para>One or more records you can see on the page, as field names and values. Returns one learned item selector with&#xD;
+a rule for each field instead of ranked candidates.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+          <dev:type>
+            <maml:name>IDictionary[]</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
           <maml:name>Limit</maml:name>
           <maml:description>
@@ -22883,6 +22990,30 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
           <command:parameterValue required="false" variableLength="false">Int32</command:parameterValue>
           <dev:type>
             <maml:name>Int32</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Proxy</maml:name>
+          <maml:description>
+            <maml:para>Proxy server address used when downloading by URL. Give several to send each attempt through the next one.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String[]</command:parameterValue>
+          <dev:type>
+            <maml:name>String[]</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>ProxyCredential</maml:name>
+          <maml:description>
+            <maml:para>Credentials used with the proxy server.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">PSCredential</command:parameterValue>
+          <dev:type>
+            <maml:name>PSCredential</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -22910,6 +23041,19 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
           <command:parameterValue required="false" variableLength="false">Uri</command:parameterValue>
           <dev:type>
             <maml:name>Uri</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Example</maml:name>
+          <maml:description>
+            <maml:para>One or more records you can see on the page, as field names and values. Returns one learned item selector with&#xD;
+a rule for each field instead of ranked candidates.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+          <dev:type>
+            <maml:name>IDictionary[]</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -22950,6 +23094,30 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Proxy</maml:name>
+          <maml:description>
+            <maml:para>Proxy server address used when downloading by URL. Give several to send each attempt through the next one.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String[]</command:parameterValue>
+          <dev:type>
+            <maml:name>String[]</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>ProxyCredential</maml:name>
+          <maml:description>
+            <maml:para>Credentials used with the proxy server.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">PSCredential</command:parameterValue>
+          <dev:type>
+            <maml:name>PSCredential</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="1" aliases="none">
           <maml:name>Query</maml:name>
           <maml:description>
@@ -22965,6 +23133,43 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
       </command:syntaxItem>
       <command:syntaxItem parameterSetName="Url">
         <maml:name>Find-HtmlSelector</maml:name>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>BrowserHeaders</maml:name>
+          <maml:description>
+            <maml:para>Sends a consistent set of browser headers: User-Agent, Accept, Accept-Language and client hints. With RenderWhenBlocked or ResumeInBrowser they are read from that browser, so the HTTP requests and the browser present one identity; otherwise they describe an ordinary desktop Chrome. Cannot be combined with UserAgent, or with Header values for the headers it sets.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
+          <dev:type>
+            <maml:name>SwitchParameter</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="CdpEndpoint,RemoteDebuggingUrl">
+          <maml:name>CdpEndpointUrl</maml:name>
+          <maml:description>
+            <maml:para>Chrome DevTools Protocol endpoint of your own running Chrome, used by RenderWhenBlocked and ResumeInBrowser instead of a launched browser.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Example</maml:name>
+          <maml:description>
+            <maml:para>One or more records you can see on the page, as field names and values. Returns one learned item selector with&#xD;
+a rule for each field instead of ranked candidates.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+          <dev:type>
+            <maml:name>IDictionary[]</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="Headers">
           <maml:name>Header</maml:name>
           <maml:description>
@@ -23001,14 +23206,14 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
-        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
           <maml:name>Proxy</maml:name>
           <maml:description>
-            <maml:para>Proxy server address used when downloading by URL.</maml:para>
+            <maml:para>Proxy server address used when downloading by URL. Give several to send each attempt through the next one.</maml:para>
           </maml:description>
-          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <command:parameterValue required="false" variableLength="false">String[]</command:parameterValue>
           <dev:type>
-            <maml:name>String</maml:name>
+            <maml:name>String[]</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -23033,6 +23238,66 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
           <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
           <dev:type>
             <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>RenderWhenBlocked</maml:name>
+          <maml:description>
+            <maml:para>Renders the page in a headless browser, through the first proxy, when a Cloudflare challenge or a recognised CDN block page is returned.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
+          <dev:type>
+            <maml:name>SwitchParameter</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>ReplayCache</maml:name>
+          <maml:description>
+            <maml:para>Directory of a development cache that stores whole responses and replays them without fetching the site again. Requests with cookies, credentials or custom headers are not cached. Not for production reads: stored responses never expire.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>ResumeInBrowser</maml:name>
+          <maml:description>
+            <maml:para>When the site challenges or blocks the request, opens the page in a visible browser so you can complete what the site asks, then continues with that browser's cookies for the site. Nothing is solved automatically. Combine with BrowserHeaders so the cookies are used with the browser's own identity.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
+          <dev:type>
+            <maml:name>SwitchParameter</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>ResumeTimeoutSeconds</maml:name>
+          <maml:description>
+            <maml:para>Seconds ResumeInBrowser waits for you before the request fails as blocked.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">Int32</command:parameterValue>
+          <dev:type>
+            <maml:name>Int32</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>RetryCount</maml:name>
+          <maml:description>
+            <maml:para>Retries after a transient status (408, 429, 500, 502, 503, 504) or a dropped connection, honouring Retry-After up to 30 seconds. Defaults to 1 with BrowserHeaders, RenderWhenBlocked, ResumeInBrowser or several proxies, otherwise 0.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">Int32</command:parameterValue>
+          <dev:type>
+            <maml:name>Int32</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -23076,6 +23341,30 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
       </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>BrowserHeaders</maml:name>
+        <maml:description>
+          <maml:para>Sends a consistent set of browser headers: User-Agent, Accept, Accept-Language and client hints. With RenderWhenBlocked or ResumeInBrowser they are read from that browser, so the HTTP requests and the browser present one identity; otherwise they describe an ordinary desktop Chrome. Cannot be combined with UserAgent, or with Header values for the headers it sets.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
+        <dev:type>
+          <maml:name>SwitchParameter</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="CdpEndpoint,RemoteDebuggingUrl">
+        <maml:name>CdpEndpointUrl</maml:name>
+        <maml:description>
+          <maml:para>Chrome DevTools Protocol endpoint of your own running Chrome, used by RenderWhenBlocked and ResumeInBrowser instead of a launched browser.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+        <dev:type>
+          <maml:name>String</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
       <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="0" aliases="none">
         <maml:name>Content</maml:name>
         <maml:description>
@@ -23084,6 +23373,19 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
         <command:parameterValue required="true" variableLength="false">String</command:parameterValue>
         <dev:type>
           <maml:name>String</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>Example</maml:name>
+        <maml:description>
+          <maml:para>One or more records you can see on the page, as field names and values. Returns one learned item selector with&#xD;
+a rule for each field instead of ranked candidates.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+        <dev:type>
+          <maml:name>IDictionary[]</maml:name>
           <maml:uri />
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
@@ -23136,14 +23438,14 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
       </command:parameter>
-      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+      <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
         <maml:name>Proxy</maml:name>
         <maml:description>
-          <maml:para>Proxy server address used when downloading by URL.</maml:para>
+          <maml:para>Proxy server address used when downloading by URL. Give several to send each attempt through the next one.</maml:para>
         </maml:description>
-        <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+        <command:parameterValue required="false" variableLength="false">String[]</command:parameterValue>
         <dev:type>
-          <maml:name>String</maml:name>
+          <maml:name>String[]</maml:name>
           <maml:uri />
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
@@ -23168,6 +23470,66 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
         <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
         <dev:type>
           <maml:name>String</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>RenderWhenBlocked</maml:name>
+        <maml:description>
+          <maml:para>Renders the page in a headless browser, through the first proxy, when a Cloudflare challenge or a recognised CDN block page is returned.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
+        <dev:type>
+          <maml:name>SwitchParameter</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>ReplayCache</maml:name>
+        <maml:description>
+          <maml:para>Directory of a development cache that stores whole responses and replays them without fetching the site again. Requests with cookies, credentials or custom headers are not cached. Not for production reads: stored responses never expire.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+        <dev:type>
+          <maml:name>String</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>ResumeInBrowser</maml:name>
+        <maml:description>
+          <maml:para>When the site challenges or blocks the request, opens the page in a visible browser so you can complete what the site asks, then continues with that browser's cookies for the site. Nothing is solved automatically. Combine with BrowserHeaders so the cookies are used with the browser's own identity.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
+        <dev:type>
+          <maml:name>SwitchParameter</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>ResumeTimeoutSeconds</maml:name>
+        <maml:description>
+          <maml:para>Seconds ResumeInBrowser waits for you before the request fails as blocked.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">Int32</command:parameterValue>
+        <dev:type>
+          <maml:name>Int32</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>RetryCount</maml:name>
+        <maml:description>
+          <maml:para>Retries after a transient status (408, 429, 500, 502, 503, 504) or a dropped connection, honouring Retry-After up to 30 seconds. Defaults to 1 with BrowserHeaders, RenderWhenBlocked, ResumeInBrowser or several proxies, otherwise 0.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">Int32</command:parameterValue>
+        <dev:type>
+          <maml:name>Int32</maml:name>
           <maml:uri />
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
@@ -23210,6 +23572,11 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
           <maml:name>HtmlTinkerX.HtmlDomSelectorCandidate</maml:name>
         </dev:type>
       </command:returnValue>
+      <command:returnValue>
+        <dev:type>
+          <maml:name>HtmlTinkerX.HtmlLearnedExtraction</maml:name>
+        </dev:type>
+      </command:returnValue>
     </command:returnValues>
     <maml:alertSet>
       <maml:alert>
@@ -23227,6 +23594,13 @@ Low confidence with the reasons behind it. They are suggestions to review; no se
       <command:example>
         <maml:title>Inspect the fields suggested for the highest-ranked repeated structure</maml:title>
         <dev:code>$candidate = Find-HtmlSelector -Content $html -Limit 1; $candidate.Fields</dev:code>
+        <dev:remarks>
+          <maml:para></maml:para>
+        </dev:remarks>
+      </command:example>
+      <command:example>
+        <maml:title>Learn selectors from one visible record and keep them as a recipe</maml:title>
+        <dev:code>Find-HtmlSelector -Url $url -Example @{ Title = 'Blue lamp'; Price = 12.5 } | Export-HtmlExtractionRecipe -Path .\products.json</dev:code>
         <dev:remarks>
           <maml:para></maml:para>
         </dev:remarks>
@@ -53826,7 +54200,7 @@ Save-HtmlBrowserContent -Session $session -Selector main -OutFile .\rendered-mai
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
           <maml:name>AsExtractionReport</maml:name>
           <maml:description>
-            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires ItemSelector and Property.</maml:para>
+            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires Example, Recipe, or ItemSelector and Property.</maml:para>
           </maml:description>
           <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
           <dev:type>
@@ -53843,6 +54217,20 @@ Save-HtmlBrowserContent -Session $session -Selector main -OutFile .\rendered-mai
           <command:parameterValue required="false" variableLength="false">Uri</command:parameterValue>
           <dev:type>
             <maml:name>Uri</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Example</maml:name>
+          <maml:description>
+            <maml:para>One record you can see on the page, as field names and values. The matching elements are found for you and every&#xD;
+similar record is returned. Text, numbers, dates and URLs are supported; numbers and dates are returned as such.&#xD;
+An array returns every value of a field, such as tags. Give a second record when one value appears in several places.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+          <dev:type>
+            <maml:name>IDictionary[]</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -53912,9 +54300,11 @@ Save-HtmlBrowserContent -Session $session -Selector main -OutFile .\rendered-mai
           <maml:description>
             <maml:para>Property-to-selector map used with ItemSelector.&#xD;
 String values read trimmed text; a selector ending in ::text reads the element's own text and&#xD;
-::attr(name) reads an attribute, for example 'a::attr(href)'. Hashtable values can specify Selector, Attribute,&#xD;
-ValueKind, All, Required, DefaultValue, ResolveUrl, DataType, Culture, TreatEmptyAsMissing,&#xD;
+::attr(name) reads an attribute, for example 'a::attr(href)'. A selector starting with + reads from the item's next sibling,&#xD;
+for example '+ tr .score'. Hashtable values can specify Selector, Attribute,&#xD;
+ValueKind, All, Required, DefaultValue, ResolveUrl, Pattern, DataType, Culture, TreatEmptyAsMissing,&#xD;
 MinimumValueCount, or MaximumValueCount.&#xD;
+Pattern is a regular expression applied before conversion; its first group, or the whole match, is kept.&#xD;
 DataType accepts [string], [int], [long], [decimal], [bool], [DateTimeOffset], or an enum type.&#xD;
 Conversion uses invariant culture by default; Culture can specify a name such as pl-PL.&#xD;
 Required fields throw when missing. Invalid typed values report the property and item index.</maml:para>
@@ -53950,13 +54340,25 @@ Required fields throw when missing. Invalid typed values report the property and
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Recipe</maml:name>
+          <maml:description>
+            <maml:para>Path to a saved DOM extraction recipe to run against this page.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
       </command:syntaxItem>
       <command:syntaxItem parameterSetName="Content">
         <maml:name>Select-HtmlData</maml:name>
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
           <maml:name>AsExtractionReport</maml:name>
           <maml:description>
-            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires ItemSelector and Property.</maml:para>
+            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires Example, Recipe, or ItemSelector and Property.</maml:para>
           </maml:description>
           <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
           <dev:type>
@@ -53985,6 +54387,20 @@ Required fields throw when missing. Invalid typed values report the property and
           <command:parameterValue required="true" variableLength="false">String</command:parameterValue>
           <dev:type>
             <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Example</maml:name>
+          <maml:description>
+            <maml:para>One record you can see on the page, as field names and values. The matching elements are found for you and every&#xD;
+similar record is returned. Text, numbers, dates and URLs are supported; numbers and dates are returned as such.&#xD;
+An array returns every value of a field, such as tags. Give a second record when one value appears in several places.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+          <dev:type>
+            <maml:name>IDictionary[]</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -54042,9 +54458,11 @@ Required fields throw when missing. Invalid typed values report the property and
           <maml:description>
             <maml:para>Property-to-selector map used with ItemSelector.&#xD;
 String values read trimmed text; a selector ending in ::text reads the element's own text and&#xD;
-::attr(name) reads an attribute, for example 'a::attr(href)'. Hashtable values can specify Selector, Attribute,&#xD;
-ValueKind, All, Required, DefaultValue, ResolveUrl, DataType, Culture, TreatEmptyAsMissing,&#xD;
+::attr(name) reads an attribute, for example 'a::attr(href)'. A selector starting with + reads from the item's next sibling,&#xD;
+for example '+ tr .score'. Hashtable values can specify Selector, Attribute,&#xD;
+ValueKind, All, Required, DefaultValue, ResolveUrl, Pattern, DataType, Culture, TreatEmptyAsMissing,&#xD;
 MinimumValueCount, or MaximumValueCount.&#xD;
+Pattern is a regular expression applied before conversion; its first group, or the whole match, is kept.&#xD;
 DataType accepts [string], [int], [long], [decimal], [bool], [DateTimeOffset], or an enum type.&#xD;
 Conversion uses invariant culture by default; Culture can specify a name such as pl-PL.&#xD;
 Required fields throw when missing. Invalid typed values report the property and item index.</maml:para>
@@ -54080,13 +54498,25 @@ Required fields throw when missing. Invalid typed values report the property and
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Recipe</maml:name>
+          <maml:description>
+            <maml:para>Path to a saved DOM extraction recipe to run against this page.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
       </command:syntaxItem>
       <command:syntaxItem parameterSetName="File">
         <maml:name>Select-HtmlData</maml:name>
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
           <maml:name>AsExtractionReport</maml:name>
           <maml:description>
-            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires ItemSelector and Property.</maml:para>
+            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires Example, Recipe, or ItemSelector and Property.</maml:para>
           </maml:description>
           <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
           <dev:type>
@@ -54103,6 +54533,20 @@ Required fields throw when missing. Invalid typed values report the property and
           <command:parameterValue required="false" variableLength="false">Uri</command:parameterValue>
           <dev:type>
             <maml:name>Uri</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Example</maml:name>
+          <maml:description>
+            <maml:para>One record you can see on the page, as field names and values. The matching elements are found for you and every&#xD;
+similar record is returned. Text, numbers, dates and URLs are supported; numbers and dates are returned as such.&#xD;
+An array returns every value of a field, such as tags. Give a second record when one value appears in several places.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+          <dev:type>
+            <maml:name>IDictionary[]</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -54172,9 +54616,11 @@ Required fields throw when missing. Invalid typed values report the property and
           <maml:description>
             <maml:para>Property-to-selector map used with ItemSelector.&#xD;
 String values read trimmed text; a selector ending in ::text reads the element's own text and&#xD;
-::attr(name) reads an attribute, for example 'a::attr(href)'. Hashtable values can specify Selector, Attribute,&#xD;
-ValueKind, All, Required, DefaultValue, ResolveUrl, DataType, Culture, TreatEmptyAsMissing,&#xD;
+::attr(name) reads an attribute, for example 'a::attr(href)'. A selector starting with + reads from the item's next sibling,&#xD;
+for example '+ tr .score'. Hashtable values can specify Selector, Attribute,&#xD;
+ValueKind, All, Required, DefaultValue, ResolveUrl, Pattern, DataType, Culture, TreatEmptyAsMissing,&#xD;
 MinimumValueCount, or MaximumValueCount.&#xD;
+Pattern is a regular expression applied before conversion; its first group, or the whole match, is kept.&#xD;
 DataType accepts [string], [int], [long], [decimal], [bool], [DateTimeOffset], or an enum type.&#xD;
 Conversion uses invariant culture by default; Culture can specify a name such as pl-PL.&#xD;
 Required fields throw when missing. Invalid typed values report the property and item index.</maml:para>
@@ -54210,13 +54656,25 @@ Required fields throw when missing. Invalid typed values report the property and
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Recipe</maml:name>
+          <maml:description>
+            <maml:para>Path to a saved DOM extraction recipe to run against this page.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
       </command:syntaxItem>
       <command:syntaxItem parameterSetName="Url">
         <maml:name>Select-HtmlData</maml:name>
         <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
           <maml:name>AsExtractionReport</maml:name>
           <maml:description>
-            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires ItemSelector and Property.</maml:para>
+            <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires Example, Recipe, or ItemSelector and Property.</maml:para>
           </maml:description>
           <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
           <dev:type>
@@ -54257,6 +54715,20 @@ Required fields throw when missing. Invalid typed values report the property and
           <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
           <dev:type>
             <maml:name>String</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Example</maml:name>
+          <maml:description>
+            <maml:para>One record you can see on the page, as field names and values. The matching elements are found for you and every&#xD;
+similar record is returned. Text, numbers, dates and URLs are supported; numbers and dates are returned as such.&#xD;
+An array returns every value of a field, such as tags. Give a second record when one value appears in several places.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+          <dev:type>
+            <maml:name>IDictionary[]</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -54326,9 +54798,11 @@ Required fields throw when missing. Invalid typed values report the property and
           <maml:description>
             <maml:para>Property-to-selector map used with ItemSelector.&#xD;
 String values read trimmed text; a selector ending in ::text reads the element's own text and&#xD;
-::attr(name) reads an attribute, for example 'a::attr(href)'. Hashtable values can specify Selector, Attribute,&#xD;
-ValueKind, All, Required, DefaultValue, ResolveUrl, DataType, Culture, TreatEmptyAsMissing,&#xD;
+::attr(name) reads an attribute, for example 'a::attr(href)'. A selector starting with + reads from the item's next sibling,&#xD;
+for example '+ tr .score'. Hashtable values can specify Selector, Attribute,&#xD;
+ValueKind, All, Required, DefaultValue, ResolveUrl, Pattern, DataType, Culture, TreatEmptyAsMissing,&#xD;
 MinimumValueCount, or MaximumValueCount.&#xD;
+Pattern is a regular expression applied before conversion; its first group, or the whole match, is kept.&#xD;
 DataType accepts [string], [int], [long], [decimal], [bool], [DateTimeOffset], or an enum type.&#xD;
 Conversion uses invariant culture by default; Culture can specify a name such as pl-PL.&#xD;
 Required fields throw when missing. Invalid typed values report the property and item index.</maml:para>
@@ -54360,6 +54834,18 @@ Required fields throw when missing. Invalid typed values report the property and
           <command:parameterValue required="false" variableLength="false">PSCredential</command:parameterValue>
           <dev:type>
             <maml:name>PSCredential</maml:name>
+            <maml:uri />
+          </dev:type>
+          <dev:defaultValue>None</dev:defaultValue>
+        </command:parameter>
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+          <maml:name>Recipe</maml:name>
+          <maml:description>
+            <maml:para>Path to a saved DOM extraction recipe to run against this page.</maml:para>
+          </maml:description>
+          <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+          <dev:type>
+            <maml:name>String</maml:name>
             <maml:uri />
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
@@ -54454,7 +54940,7 @@ Required fields throw when missing. Invalid typed values report the property and
       <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
         <maml:name>AsExtractionReport</maml:name>
         <maml:description>
-          <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires ItemSelector and Property.</maml:para>
+          <maml:para>Return a single extraction report with records, selector provenance, and field quality checks. Requires Example, Recipe, or ItemSelector and Property.</maml:para>
         </maml:description>
         <command:parameterValue required="false" variableLength="false">SwitchParameter</command:parameterValue>
         <dev:type>
@@ -54507,6 +54993,20 @@ Required fields throw when missing. Invalid typed values report the property and
         <command:parameterValue required="true" variableLength="false">String</command:parameterValue>
         <dev:type>
           <maml:name>String</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="true" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>Example</maml:name>
+        <maml:description>
+          <maml:para>One record you can see on the page, as field names and values. The matching elements are found for you and every&#xD;
+similar record is returned. Text, numbers, dates and URLs are supported; numbers and dates are returned as such.&#xD;
+An array returns every value of a field, such as tags. Give a second record when one value appears in several places.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">IDictionary[]</command:parameterValue>
+        <dev:type>
+          <maml:name>IDictionary[]</maml:name>
           <maml:uri />
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
@@ -54600,9 +55100,11 @@ Required fields throw when missing. Invalid typed values report the property and
         <maml:description>
           <maml:para>Property-to-selector map used with ItemSelector.&#xD;
 String values read trimmed text; a selector ending in ::text reads the element's own text and&#xD;
-::attr(name) reads an attribute, for example 'a::attr(href)'. Hashtable values can specify Selector, Attribute,&#xD;
-ValueKind, All, Required, DefaultValue, ResolveUrl, DataType, Culture, TreatEmptyAsMissing,&#xD;
+::attr(name) reads an attribute, for example 'a::attr(href)'. A selector starting with + reads from the item's next sibling,&#xD;
+for example '+ tr .score'. Hashtable values can specify Selector, Attribute,&#xD;
+ValueKind, All, Required, DefaultValue, ResolveUrl, Pattern, DataType, Culture, TreatEmptyAsMissing,&#xD;
 MinimumValueCount, or MaximumValueCount.&#xD;
+Pattern is a regular expression applied before conversion; its first group, or the whole match, is kept.&#xD;
 DataType accepts [string], [int], [long], [decimal], [bool], [DateTimeOffset], or an enum type.&#xD;
 Conversion uses invariant culture by default; Culture can specify a name such as pl-PL.&#xD;
 Required fields throw when missing. Invalid typed values report the property and item index.</maml:para>
@@ -54634,6 +55136,18 @@ Required fields throw when missing. Invalid typed values report the property and
         <command:parameterValue required="false" variableLength="false">PSCredential</command:parameterValue>
         <dev:type>
           <maml:name>PSCredential</maml:name>
+          <maml:uri />
+        </dev:type>
+        <dev:defaultValue>None</dev:defaultValue>
+      </command:parameter>
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <maml:name>Recipe</maml:name>
+        <maml:description>
+          <maml:para>Path to a saved DOM extraction recipe to run against this page.</maml:para>
+        </maml:description>
+        <command:parameterValue required="false" variableLength="false">String</command:parameterValue>
+        <dev:type>
+          <maml:name>String</maml:name>
           <maml:uri />
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
@@ -54758,6 +55272,24 @@ Required fields throw when missing. Invalid typed values report the property and
       </maml:alert>
     </maml:alertSet>
     <command:examples>
+      <command:example>
+        <maml:title>Extract every product by describing one you can see, without writing selectors</maml:title>
+        <dev:code>Select-HtmlData -Url https://books.toscrape.com -Example @{&#xD;
+    Title = 'A Light in the Attic'&#xD;
+    Price = 51.77&#xD;
+}</dev:code>
+        <dev:remarks>
+          <maml:para>The values identify one record on the page. Every similar record is returned. Price is a decimal because the example is a number.</maml:para>
+        </dev:remarks>
+      </command:example>
+      <command:example>
+        <maml:title>Save what an example taught and run it again later</maml:title>
+        <dev:code>Find-HtmlSelector -Url $url -Example @{ Title = 'A Light in the Attic'; Price = 51.77 } | Export-HtmlExtractionRecipe -Path .\books.json&#xD;
+Select-HtmlData -Url $url -Recipe .\books.json</dev:code>
+        <dev:remarks>
+          <maml:para></maml:para>
+        </dev:remarks>
+      </command:example>
       <command:example>
         <maml:title>Extract every supported data family from a page</maml:title>
         <dev:code>Select-HtmlData -Url https://example.org -BaseUrl https://example.org</dev:code>
@@ -57334,7 +57866,7 @@ $values | Select-Object -Last 1</dev:code>
     <command:syntax>
       <command:syntaxItem parameterSetName="XPath">
         <maml:name>Select-HtmlNode</maml:name>
-        <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="0" aliases="none">
+        <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="0" aliases="Content">
           <maml:name>InputObject</maml:name>
           <maml:description>
             <maml:para>HtmlAgilityPack node, document, or raw HTML content to search.</maml:para>
@@ -57397,7 +57929,7 @@ $values | Select-Object -Last 1</dev:code>
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
-        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+        <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="Con,Cont">
           <maml:name>Contains</maml:name>
           <maml:description>
             <maml:para>Builds a contains() predicate for attribute matching.</maml:para>
@@ -57409,7 +57941,7 @@ $values | Select-Object -Last 1</dev:code>
           </dev:type>
           <dev:defaultValue>None</dev:defaultValue>
         </command:parameter>
-        <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="0" aliases="none">
+        <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="0" aliases="Content">
           <maml:name>InputObject</maml:name>
           <maml:description>
             <maml:para>HtmlAgilityPack node, document, or raw HTML content to search.</maml:para>
@@ -57496,7 +58028,7 @@ $values | Select-Object -Last 1</dev:code>
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
       </command:parameter>
-      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="none">
+      <command:parameter required="false" variableLength="false" globbing="false" pipelineInput="False" position="named" aliases="Con,Cont">
         <maml:name>Contains</maml:name>
         <maml:description>
           <maml:para>Builds a contains() predicate for attribute matching.</maml:para>
@@ -57508,7 +58040,7 @@ $values | Select-Object -Last 1</dev:code>
         </dev:type>
         <dev:defaultValue>None</dev:defaultValue>
       </command:parameter>
-      <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="0" aliases="none">
+      <command:parameter required="true" variableLength="false" globbing="false" pipelineInput="True (ByValue)" position="0" aliases="Content">
         <maml:name>InputObject</maml:name>
         <maml:description>
           <maml:para>HtmlAgilityPack node, document, or raw HTML content to search.</maml:para>
