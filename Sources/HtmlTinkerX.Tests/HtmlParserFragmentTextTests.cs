@@ -121,6 +121,7 @@ public class HtmlParserFragmentTextTests {
         Assert.Equal(HtmlParserToText.ConvertFragmentToText(main.InnerHtml, preserveLineBreaks), HtmlParserToText.GetText(main, preserveLineBreaks));
         Assert.Equal(HtmlParserToText.ConvertFragmentToText(html, preserveLineBreaks), HtmlParserToText.GetText(document, preserveLineBreaks));
         Assert.Equal("c\n  d", HtmlParserToText.GetText(document.QuerySelector("pre")!, preserveLineBreaks: true));
+        Assert.Equal(preserveLineBreaks ? "c\n  d" : "c d", HtmlParserToText.GetText(document.QuerySelector("pre")!.FirstChild!, preserveLineBreaks));
         Assert.Equal(before, document.DocumentElement.OuterHtml);
     }
 }

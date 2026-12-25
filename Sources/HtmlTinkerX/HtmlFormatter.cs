@@ -259,7 +259,7 @@ public static class HtmlFormatter {
         settings.CssSettings.RemoveEmptyBlocks = removeEmptyBlocks;
         settings.CssSettings.DecodeEscapes = false;
 
-        if (HtmlNesting.IsTooDeep(html)) {
+        if (HtmlNesting.IsTooDeep(html, settings)) {
             LoggingMessages.Logger.WriteWarning($"Format-HTML -The markup nests more than {HtmlNesting.MaximumDepth} elements and is returned unchanged.");
             return html;
         }

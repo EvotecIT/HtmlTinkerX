@@ -481,6 +481,30 @@ Affected components: API, Batch</description>
         Assert.Equal(new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.Zero), item.Published);
     }
 
+    [Fact]
+    public void SyndicationParsingRepairsOnlyTheBrokenElement() {
+        const string xml = """
+<feed xmlns='http://www.w3.org/2005/Atom'><entry><title><![CDATA[<summary><b>x</summary> <entry>]]></title><!-- <summary><b> -->
+<summary>one<br>two</summary><content type='xhtml'><div xmlns='http://www.w3.org/1999/xhtml'><p>Body</p></div></content></entry></feed>
+""";
+
+        HtmlSyndicationItem item = Assert.Single(HtmlDiscoveryParser.ParseSyndicationItems(xml));
+
+        Assert.Equal("<summary><b>x</summary> <entry>", item.Title);
+        Assert.Equal("one<br>two", item.Summary);
+        Assert.Contains("<p", item.Content);
+    }
+
+    [Fact]
+    public void SyndicationParsingRejectsManyLeadingCommentsQuickly() {
+        string xml = string.Concat(Enumerable.Repeat("<!--x-->", 5000)) + "not a feed & more";
+        System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Throws<System.Xml.XmlException>(() => HtmlDiscoveryParser.ParseSyndicationFeed(xml));
+
+        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(10), "Took " + elapsed.Elapsed);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("<html><body>Sign in & continue</body></html>")]

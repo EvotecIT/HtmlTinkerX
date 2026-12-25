@@ -225,6 +225,11 @@ public static class HtmlUtilities {
         // Browsers look for the declaration in the first 1,024 bytes; some pages put long comments or scripts before it.
         string head = System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, MaximumMetaCharsetOffset));
         Match metaMatch = MetaCharsetRegex.Match(head);
+        if (metaMatch.Success && metaMatch.Index + metaMatch.Length == head.Length && head.Length < bytes.Length) {
+            // The label continues after the part that was searched.
+            head = System.Text.Encoding.ASCII.GetString(bytes, metaMatch.Index, Math.Min(bytes.Length - metaMatch.Index, metaMatch.Length + 64));
+            metaMatch = MetaCharsetRegex.Match(head);
+        }
 
         if (metaMatch.Success) {
             try {
@@ -281,7 +286,11 @@ public static class HtmlUtilities {
     }
 
     private static async Task<byte[]> ReadBoundedContentAsync(HttpContent content, int maximumBytes, CancellationToken cancellationToken, HtmlCrawlResponseBudget? responseBudget = null) {
+#if NETSTANDARD2_0 || NETFRAMEWORK
         using Stream stream = await content.ReadAsStreamAsync().ConfigureAwait(false);
+#else
+        using Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+#endif
         // A declared length avoids growing and copying the buffer. It is not trusted with more than a few megabytes.
         long capacity = Math.Min(content.Headers.ContentLength ?? 81920, 4 * 1024 * 1024);
         using MemoryStream buffer = new((int)Math.Min(maximumBytes, Math.Max(capacity, 0)));

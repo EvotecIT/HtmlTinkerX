@@ -39,8 +39,8 @@ public static class HtmlParserToText {
             ? NUglify.Html.HtmlToTextOptions.KeepStructure : NUglify.Html.HtmlToTextOptions.None;
         // The tokenizer ends the text at a null character. HTML ignores them.
         if (html.IndexOf('\0') >= 0) html = html.Replace("\0", string.Empty);
-        if (HtmlNesting.IsTooDeep(html)) return ConvertFragmentToText(html, preserveStructure);
-        NUglify.UglifyResult result = ConvertMarkupToText(html, HasDocumentSectionTag(html), options);
+        NUglify.UglifyResult? converted = ConvertMarkupToText(html, HasDocumentSectionTag(html), options);
+        if (converted is not NUglify.UglifyResult result) return ConvertFragmentToText(html, preserveStructure);
         if (result.HasErrors) {
             string errors = string.Join(", ", result.Errors.Select(e => e.ToString()));
             LoggingMessages.Logger.WriteWarning($"Convert-HTMLToText -Errors: {errors}");
@@ -107,7 +107,8 @@ public static class HtmlParserToText {
     // elements and never leaves it, so all following content is dropped from the text. Markup without
     // html, head or body tags is parsed as a fragment instead, with the same settings NUglify uses for
     // HtmlToText. A leading title is document metadata, not content, so it stays out of the text.
-    private static NUglify.UglifyResult ConvertMarkupToText(string html, bool isDocument, NUglify.Html.HtmlToTextOptions options) {
+    // Returns null for markup that nests too deeply for NUglify.
+    private static NUglify.UglifyResult? ConvertMarkupToText(string html, bool isDocument, NUglify.Html.HtmlToTextOptions options) {
         var settings = new NUglify.Html.HtmlSettings {
             IsFragmentOnly = !isDocument,
             RemoveOptionalTags = false,
@@ -123,6 +124,7 @@ public static class HtmlParserToText {
         };
         var parser = new NUglify.Html.HtmlParser(html, null, settings);
         NUglify.Html.HtmlDocument document = parser.Parse();
+        if (HtmlNesting.IsTooDeep(document)) return null;
         List<NUglify.UglifyError> errors = new(parser.Errors);
         foreach (NUglify.Html.HtmlNode node in isDocument ? Array.Empty<NUglify.Html.HtmlNode>() : document.Children.ToArray()) {
             if (node is NUglify.Html.HtmlElement element && string.Equals(element.Name, "title", StringComparison.OrdinalIgnoreCase)) {
@@ -238,9 +240,8 @@ public static class HtmlParserToText {
             node = owner.Body;
         }
 
-        if (node is ICharacterData data) return data is IText ? NormalizeWhitespace(data.Data) : string.Empty;
         var writer = new TextWriter(preserveLineBreaks);
-        writer.WriteChildren(node);
+        writer.Write(node);
         return writer.ToString();
     }
 
@@ -274,7 +275,12 @@ public static class HtmlParserToText {
 
         public TextWriter(bool lines) => _lines = lines;
 
-        public void WriteChildren(INode parent) {
+        public void Write(INode node) {
+            if (node is IText text) WriteText(text.Data, text.ParentElement is { } parent && PreformattedElements.Contains(parent.LocalName));
+            else WriteChildren(node);
+        }
+
+        private void WriteChildren(INode parent) {
             bool preformatted = parent is IElement element && PreformattedElements.Contains(element.LocalName);
             foreach (INode child in parent.ChildNodes) {
                 WriteNode(child, preformatted);

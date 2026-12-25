@@ -56,6 +56,7 @@ public class HtmlParserTextTests {
     [InlineData("custom-element")]
     [InlineData("p><span")]
     [InlineData("div></b")]
+    [InlineData("thead")]
     public async System.Threading.Tasks.Task DeeplyNestedMarkupDoesNotOverflowTheStack(string tag) {
         string html = string.Concat(System.Linq.Enumerable.Repeat("<" + tag + ">", 20000)) + "deep";
 
@@ -81,8 +82,8 @@ public class HtmlParserTextTests {
 
     [Fact]
     public void LongFlatMarkupIsNotTakenForDeepNesting() {
-        string html = string.Concat(System.Linq.Enumerable.Repeat("<p>a<br><img src=\"a>b\"><li>b<!-- <div> --><script>'<div>'</script>", 1000));
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<p>a<br><img src=\"a>b\"><!-- <div> --></p><div><span>b</div><script>'<div>'</script>", 1000));
 
-        Assert.False(HtmlNesting.IsTooDeep(html));
+        Assert.DoesNotContain("<!--", HtmlFormatter.FormatHtml(html, removeComments: true));
     }
 }

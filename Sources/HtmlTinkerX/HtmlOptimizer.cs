@@ -126,12 +126,11 @@ public static class HtmlOptimizer {
             throw new ArgumentNullException(nameof(settings));
         }
 
-        if (HtmlNesting.IsTooDeep(html)) {
+        HtmlSettings effectiveSettings = CloneHtmlSettings(settings);
+        if (HtmlNesting.IsTooDeep(html, effectiveSettings)) {
             LoggingMessages.Logger.WriteWarning($"Optimize-HTML -The markup nests more than {HtmlNesting.MaximumDepth} elements and is returned unchanged.");
             return html;
         }
-
-        HtmlSettings effectiveSettings = CloneHtmlSettings(settings);
 
         bool hasMotw =
             html.IndexOf("<!-- saved from url=(0014)about:internet -->", StringComparison.OrdinalIgnoreCase) >= 0;

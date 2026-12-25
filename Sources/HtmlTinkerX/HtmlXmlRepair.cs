@@ -28,10 +28,11 @@ internal static class HtmlXmlRepair {
         ["rdf"] = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
     };
 
-    private static readonly Regex RootTag = new(@"\A(?:\s|<\?.*?\?>|<!--.*?-->|<!DOCTYPE[^>\[]*(?:\[.*?\]\s*)?>)*<(?<name>(?:[\w.-]+:)?(?<local>[\w.-]+))[\s>]",
+    // Every part before the root is atomic, so a malformed document cannot be split up in many ways.
+    private static readonly Regex RootTag = new(@"\A(?>\s+|<\?.*?\?>|<!--.*?-->|<!DOCTYPE[^>\[]*(?:\[.*?\]\s*)?>)*<(?<name>(?:[\w.-]+:)?(?<local>[\w.-]+))[\s>]",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Singleline);
     private static readonly Regex Prefix = new(@"(?:</?|\s)(?<prefix>[A-Za-z_][\w.-]*):[A-Za-z_]", RegexOptions.CultureInvariant);
-    private static readonly Regex Structure = new(@"</?(?:[\w.-]+:)?(?:item|entry|channel|feed|rss|RDF)[\s/>]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex Structure = new(@"\G</?(?:[\w.-]+:)?(?:item|entry|channel|feed|rss|RDF)[\s/>]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex Entity = new(@"\G&(?:#(?<decimal>[0-9]{1,7})|#[xX](?<hex>[0-9A-Fa-f]{1,6})|(?<name>[A-Za-z][A-Za-z0-9]{1,31}));", RegexOptions.CultureInvariant);
 
     /// <summary>Loads the XML as it is and repairs it only when that fails.</summary>
@@ -51,7 +52,7 @@ internal static class HtmlXmlRepair {
             repaired = repaired.Substring(0, endPosition + end.Length);
             XmlParserContext context = CreateContext(repaired);
             if (TryLoad(repaired, dtdProcessing, context, out XDocument? document)
-                || TryLoad(EscapeMarkup(repaired), dtdProcessing, context, out document)) return document!;
+                || TryLoad(EscapeMarkup(repaired, context), dtdProcessing, context, out document)) return document!;
             throw;
         }
     }
@@ -131,33 +132,61 @@ internal static class HtmlXmlRepair {
     }
 
     // Some feeds put HTML into text elements without escaping it, where a <br> or a missing </p> breaks the document.
-    private static string EscapeMarkup(string xml) {
-        foreach (string name in MarkupElements) {
-            StringBuilder result = new(xml.Length + 64);
-            int copied = 0;
-            int position = 0;
-            while ((position = xml.IndexOf("<" + name, position, StringComparison.Ordinal)) >= 0) {
-                int nameEnd = position + name.Length + 1;
-                int tagEnd = xml.IndexOf('>', position);
-                if (tagEnd < 0) break;
-                position = tagEnd + 1;
-                if ((xml[nameEnd] != '>' && !char.IsWhiteSpace(xml[nameEnd])) || xml[tagEnd - 1] == '/') continue;
-                int end = xml.IndexOf("</" + name + ">", position, StringComparison.Ordinal);
-                if (end < 0) break;
-                string content = xml.Substring(position, end - position);
-                // The end tag belongs to a later element, so this one was never closed. Escaping would hide the items between them.
-                if (Structure.IsMatch(content)) return xml;
-                if (content.IndexOf('<') >= 0 && content.IndexOf("<![CDATA[", StringComparison.Ordinal) < 0) {
-                    result.Append(xml, copied, position - copied).Append(content.Replace("&", "&amp;").Replace("<", "&lt;"));
-                    copied = end;
-                }
+    private static string EscapeMarkup(string xml, XmlParserContext context) {
+        StringBuilder result = new(xml.Length + 64);
+        int copied = 0;
+        for (int position = NextTag(xml, 0); position >= 0; position = NextTag(xml, position)) {
+            string? name = MarkupElements.FirstOrDefault(name => IsTag(xml, position + 1, name));
+            int start = xml.IndexOf('>', position) + 1;
+            if (start == 0) break;
+            position = start;
+            if (name == null || xml[start - 2] == '/') continue;
 
-                position = end;
+            int end = NextTag(xml, start);
+            while (end >= 0 && !(xml[end + 1] == '/' && IsTag(xml, end + 2, name))) {
+                // The element was never closed. Escaping up to a later end tag would hide the items between them.
+                if (Structure.Match(xml, end).Success) return xml;
+                end = NextTag(xml, end + 1);
             }
 
-            xml = copied == 0 ? xml : result.Append(xml, copied, xml.Length - copied).ToString();
+            if (end < 0) break;
+            string content = xml.Substring(start, end - start);
+            if (content.IndexOf('<') >= 0 && content.IndexOf("<![CDATA[", StringComparison.Ordinal) < 0 && !IsWellFormed(content, context)) {
+                result.Append(xml, copied, start - copied).Append(content.Replace("&", "&amp;").Replace("<", "&lt;"));
+                copied = end;
+            }
+
+            position = end + 1;
         }
 
-        return xml;
+        return copied == 0 ? xml : result.Append(xml, copied, xml.Length - copied).ToString();
+    }
+
+    // The next "<" that is markup, which it is not inside CDATA and comments.
+    private static int NextTag(string xml, int position) {
+        while ((position = xml.IndexOf('<', position)) >= 0 && position < xml.Length - 1) {
+            int end = Math.Max(FindEnd(xml, position, "<![CDATA[", "]]>"), FindEnd(xml, position, "<!--", "-->"));
+            if (end < 0) return position;
+            position = end;
+        }
+
+        return -1;
+    }
+
+    private static bool IsTag(string xml, int position, string name) =>
+        string.CompareOrdinal(xml, position, name, 0, name.Length) == 0
+        && position + name.Length < xml.Length
+        && (xml[position + name.Length] is '>' or '/' || char.IsWhiteSpace(xml[position + name.Length]));
+
+    private static bool IsWellFormed(string content, XmlParserContext context) {
+        XmlReaderSettings settings = new() { ConformanceLevel = ConformanceLevel.Fragment, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+        try {
+            using StringReader text = new(content);
+            using XmlReader reader = XmlReader.Create(text, settings, context);
+            while (reader.Read()) { }
+            return true;
+        } catch (XmlException) {
+            return false;
+        }
     }
 }

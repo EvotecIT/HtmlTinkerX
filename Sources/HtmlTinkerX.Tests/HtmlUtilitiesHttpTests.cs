@@ -62,6 +62,15 @@ public class HtmlUtilitiesHttpTests {
         Assert.Equal(declaration + expected, await HtmlUtilities.ReadResponseContentWithProperEncodingAsync(response));
     }
 
+    [Fact]
+    public async Task ReadResponseContent_ReadsACharsetLabelAcrossTheSearchLimit() {
+        const string start = "<!---->\n<meta charset=\"iso-8859-1";
+        string page = "<!--" + new string('x', 65536 - start.Length) + start.Substring(4) + "5\">";
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes(page).Append((byte)0xA4).ToArray()) };
+
+        Assert.Equal(page + "\u20ac", await HtmlUtilities.ReadResponseContentWithProperEncodingAsync(response));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(5)]

@@ -83,7 +83,7 @@ public static class HtmlDiscoveryParser {
     /// </summary>
     /// <remarks>
     /// Sitemaps never need a document type declaration, so a document with a DOCTYPE is rejected like malformed XML.
-    /// Lone ampersands, HTML entities, invalid characters, undeclared prefixes and text around the document are repaired.
+    /// Lone ampersands, HTML entities, invalid characters, undeclared prefixes, blank lines before the document and text after it are repaired.
     /// A plain text sitemap with one URL per line is read as well.
     /// A well-formed document whose root is not <c>urlset</c> or <c>sitemapindex</c> returns no entries.
     /// </remarks>
@@ -133,8 +133,8 @@ public static class HtmlDiscoveryParser {
     /// <remarks>
     /// A DOCTYPE is skipped rather than rejected, because RSS 0.91 feeds commonly declare one. Its entity
     /// declarations are not read, so a feed that uses an entity defined only in its DTD is rejected as malformed XML.
-    /// Lone ampersands, HTML entities, invalid characters, undeclared prefixes, unescaped HTML in text elements and text
-    /// around the document are repaired. A feed that is cut off is rejected, so missing items are never taken for removed ones.
+    /// Lone ampersands, HTML entities, invalid characters, undeclared prefixes, unescaped HTML in text elements, blank
+    /// lines before the document and text after it are repaired. A feed that is cut off is rejected, so missing items are never taken for removed ones.
     /// </remarks>
     /// <exception cref="ArgumentNullException">The XML is null.</exception>
     /// <exception cref="System.Xml.XmlException">The XML is cut off, malformed beyond the repairs above, or uses an entity it does not define.</exception>
