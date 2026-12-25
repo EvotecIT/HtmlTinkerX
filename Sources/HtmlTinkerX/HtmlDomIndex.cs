@@ -20,6 +20,7 @@ internal sealed class HtmlDomIndex {
     private readonly string?[] _localSelectors;
     private readonly int[] _typePositions;
     private readonly int[] _tagPaths;
+    private readonly int[] _previousSiblings;
     private readonly Dictionary<IElement, int> _positions;
     private readonly Dictionary<string, int[]?> _matches = new(StringComparer.Ordinal);
 
@@ -34,6 +35,8 @@ internal sealed class HtmlDomIndex {
         _localSelectors = new string?[count];
         _typePositions = new int[count];
         _tagPaths = new int[count];
+        _previousSiblings = new int[count];
+        Dictionary<int, int> lastChildren = new();
         Dictionary<(int Parent, string Tag), int> tagPaths = new();
 
         for (int position = 0; position < count; position++) {
@@ -41,6 +44,8 @@ internal sealed class HtmlDomIndex {
             _positions[element] = position;
             _lastDescendant[position] = position;
             int parent = element.ParentElement != null && _positions.TryGetValue(element.ParentElement, out int known) ? known : -1;
+            _previousSiblings[position] = parent >= 0 && lastChildren.TryGetValue(parent, out int previous) ? previous : -1;
+            if (parent >= 0) lastChildren[parent] = position;
             _insideNavigation[position] = IsNavigation(element) || (parent >= 0 && _insideNavigation[parent]);
             (int Parent, string Tag) path = (parent >= 0 ? _tagPaths[parent] : -1, element.LocalName);
             if (!tagPaths.TryGetValue(path, out int pathId)) {
@@ -62,6 +67,19 @@ internal sealed class HtmlDomIndex {
     internal IDocument Document { get; }
 
     internal int GetPosition(IElement element) => _positions[element];
+
+    /// <summary>Element that follows directly under the same parent.</summary>
+    internal IElement? GetNextSibling(IElement element) {
+        int position = _positions[element];
+        int next = _lastDescendant[position] + 1;
+        return next < _elements.Length && _previousSiblings[next] == position ? _elements[next] : null;
+    }
+
+    /// <summary>Element that comes directly before under the same parent.</summary>
+    internal IElement? GetPreviousSibling(IElement element) {
+        int previous = _previousSiblings[_positions[element]];
+        return previous >= 0 ? _elements[previous] : null;
+    }
 
     /// <summary>All descendant elements in document order, without the element itself.</summary>
     internal ArraySegment<IElement> GetDescendants(IElement element) {

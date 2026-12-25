@@ -173,6 +173,57 @@ public class HtmlDomLearningTests {
         Assert.Contains("'Value'", field.Error);
     }
 
+    [Fact]
+    public void LearnFromExample_JoinsRecordsThatContinueInTheNextRow() {
+        const string html = """
+            <table><tbody>
+            <tr class="story"><td>1.</td><td><a href="/a">First</a></td></tr><tr><td><span class="score">10 points</span> <i class="line">by <a>ada</a></i></td></tr><tr class="gap"></tr>
+            <tr class="story"><td>2.</td><td><a href="/b">Hiring</a></td></tr><tr><td><i class="age"><a>1 hour ago</a></i></td></tr><tr class="gap"></tr>
+            <tr class="story"><td>3.</td><td><a href="/c">Third</a></td></tr><tr><td><span class="score">1 point</span> <i class="line">by <a>eve</a></i></td></tr>
+            </tbody></table>
+            """;
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "First"), ("Points", 10), ("User", "ada")));
+        IReadOnlyList<HtmlDomExtractionRecord> records = Extract(html, learned).Records;
+
+        Assert.Equal(new object?[] { "First", "Hiring", "Third" }, records.Select(static record => record.Values["Title"]));
+        // The record without points must not take them from the one that follows.
+        Assert.Equal(new object?[] { 10, null, 1 }, records.Select(static record => record.Values["Points"]));
+        Assert.Equal(new object?[] { "ada", null, "eve" }, records.Select(static record => record.Values["User"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_PairsHeadingsWithTheTextAfterThem() {
+        const string html = "<body><h1>Terms</h1><h2>CSS</h2><p>Styles</p><h2>DOM</h2><h2>HTML</h2><p>Markup</p></body>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html,
+            new[] { Example(("Term", "CSS"), ("Meaning", "Styles")), Example(("Term", "HTML"), ("Meaning", "Markup")) });
+
+        Assert.Equal(new object?[] { "Styles", null, "Markup" }, Extract(html, learned).Records.Select(static record => record.Values["Meaning"]));
+    }
+
+    [Theory]
+    [InlineData("+ dd", "one")]
+    [InlineData("+dd + dd b", "2")]
+    [InlineData("+ dd + dd > b", null)]
+    [InlineData("+ dd[title='a + b']::attr(title)", "a + b")]
+    [InlineData("+ dt", "")]
+    [InlineData("~ dd", null)]
+    [InlineData("+ dd, + dt", null)]
+    [InlineData("+ [", null)]
+    public void ExtractReport_ReadsFollowingSiblings(string selector, string? expected) {
+        const string html = "<dl><dt>A</dt><dd title='a + b'>one</dd><dd><i><b>2</b></i></dd></dl>";
+        Dictionary<string, HtmlDomFieldDefinition> properties = new() { ["Value"] = new() { Selector = selector } };
+
+        if (expected == null) {
+            Assert.Throws<ArgumentException>(() => HtmlDomExtraction.ExtractReport(html, "dt", properties));
+            Assert.Throws<ArgumentException>(() => HtmlDomExtraction.Extract(html, "dt", properties));
+        } else {
+            object? value = Assert.Single(HtmlDomExtraction.ExtractReport(html, "dt", properties).Records).Values["Value"];
+            Assert.Equal(expected.Length == 0 ? null : expected, value);
+        }
+    }
+
     private static string Rows(IEnumerable<(string Title, string Value)> rows) =>
         "<ul>" + string.Concat(rows.Select(static row => $"<li class='p'><h3>{row.Title}</h3><i class='q'>{row.Value}</i></li>")) + "</ul>";
 }

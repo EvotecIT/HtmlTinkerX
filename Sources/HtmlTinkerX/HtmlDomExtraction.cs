@@ -285,7 +285,7 @@ public static partial class HtmlDomExtraction {
         try {
             matches = string.IsNullOrWhiteSpace(elementSelector)
                 ? new[] { item }
-                : index?.Select(item, elementSelector!) ?? item.QuerySelectorAll(elementSelector).ToArray();
+                : SelectFieldElements(item, elementSelector!, index);
         } catch (Exception exception) {
             throw new ArgumentException(
                 $"Selector '{definition.Selector}' for property '{propertyName}' is invalid: {exception.Message}",
