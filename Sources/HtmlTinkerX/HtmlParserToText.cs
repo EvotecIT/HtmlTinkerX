@@ -280,51 +280,35 @@ public static class HtmlParserToText {
             else WriteChildren(node);
         }
 
-        private void WriteChildren(INode parent) {
-            bool preformatted = parent is IElement element && PreformattedElements.Contains(element.LocalName);
-            foreach (INode child in parent.ChildNodes) {
-                WriteNode(child, preformatted);
+        // Keeps its own stack, because a tree built in code can be nested to any depth.
+        private void WriteChildren(INode root) {
+            Stack<(IEnumerator<INode> Children, bool Preformatted, string Name)> open = new();
+            open.Push((root.ChildNodes.GetEnumerator(), root is IElement start && PreformattedElements.Contains(start.LocalName), string.Empty));
+            while (open.Count > 0) {
+                (IEnumerator<INode> children, bool preformatted, string name) = open.Peek();
+                if (!children.MoveNext()) {
+                    children.Dispose();
+                    open.Pop();
+                    ElementBoundary(name);
+                } else if (children.Current is IText text) {
+                    WriteText(text.Data, preformatted);
+                } else if (children.Current is IElement element && !NonTextElements.Contains(element.LocalName)) {
+                    if (string.Equals(element.LocalName, "br", StringComparison.OrdinalIgnoreCase)) {
+                        _pendingSpace |= !_lines;
+                        _markupBreaks++;
+                        _pendingIndent.Length = 0;
+                    } else {
+                        ElementBoundary(element.LocalName);
+                        open.Push((element.ChildNodes.GetEnumerator(), preformatted || PreformattedElements.Contains(element.LocalName), element.LocalName));
+                    }
+                }
             }
         }
 
-        private void WriteNode(INode node, bool preformatted) {
-            if (node is IText text) {
-                WriteText(text.Data, preformatted);
-                return;
-            }
-
-            if (node is not IElement element) {
-                return;
-            }
-
-            string name = element.LocalName;
-            if (NonTextElements.Contains(name)) {
-                return;
-            }
-
-            if (string.Equals(name, "br", StringComparison.OrdinalIgnoreCase)) {
-                _pendingSpace |= !_lines;
-                _markupBreaks++;
-                _pendingIndent.Length = 0;
-                return;
-            }
-
-            bool block = LineBlockElements.Contains(name);
-            bool cell = string.Equals(name, "td", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "th", StringComparison.OrdinalIgnoreCase);
-            bool childPreformatted = preformatted || PreformattedElements.Contains(name);
-            if (block) {
+        private void ElementBoundary(string name) {
+            if (LineBlockElements.Contains(name)) {
                 BlockBoundary();
-            } else if (cell) {
-                _pendingSpace = true;
-            }
-
-            foreach (INode child in element.ChildNodes) {
-                WriteNode(child, childPreformatted);
-            }
-
-            if (block) {
-                BlockBoundary();
-            } else if (cell) {
+            } else if (string.Equals(name, "td", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "th", StringComparison.OrdinalIgnoreCase)) {
                 _pendingSpace = true;
             }
         }

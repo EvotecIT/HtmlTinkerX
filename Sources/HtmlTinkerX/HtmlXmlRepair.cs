@@ -162,10 +162,11 @@ internal static class HtmlXmlRepair {
         return copied == 0 ? xml : result.Append(xml, copied, xml.Length - copied).ToString();
     }
 
-    // The next "<" that is markup, which it is not inside CDATA and comments.
+    // The next "<" that is markup, which it is not inside CDATA, comments and processing instructions.
     private static int NextTag(string xml, int position) {
         while ((position = xml.IndexOf('<', position)) >= 0 && position < xml.Length - 1) {
-            int end = Math.Max(FindEnd(xml, position, "<![CDATA[", "]]>"), FindEnd(xml, position, "<!--", "-->"));
+            int end = Math.Max(FindEnd(xml, position, "<?", "?>"),
+                Math.Max(FindEnd(xml, position, "<![CDATA[", "]]>"), FindEnd(xml, position, "<!--", "-->")));
             if (end < 0) return position;
             position = end;
         }
