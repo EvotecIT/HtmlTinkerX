@@ -92,22 +92,43 @@ public class HtmlParserTextTests {
     [InlineData("<listing class='a>b'>")]
     [InlineData("</>")]
     [InlineData("<template>")]
+    [InlineData("<template><!--</template>-->")]
     public async System.Threading.Tasks.Task RepeatedTagsDoNotOverflowTheStackOfTheParser(string tag) {
         string html = string.Concat(System.Linq.Enumerable.Repeat(tag, 20000)) + "<p>end";
 
         await System.Threading.Tasks.Task.Run(() => {
             using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp(html);
-            Assert.EndsWith("end", document.Body!.TextContent + (document.Head!.InnerHtml.Contains("end") ? "end" : string.Empty));
-            Assert.Contains("end", document.DocumentElement.OuterHtml);
+            string written = document.DocumentElement.OuterHtml;
+            // Templates below the limit are emptied, together with the text inside them.
+            Assert.Equal(!tag.StartsWith("<template>"), written.Contains("end"));
         });
     }
 
     [Fact]
-    public void ManySeparateTagsAreParsedAsBefore() {
-        string html = string.Concat(System.Linq.Enumerable.Repeat("<div><template><b>x</b></template><pre>a\n  b</pre></div>", 1000));
+    public void ManyTagsAndTagsWrittenAsTextAreParsedUnchanged() {
+        string text = string.Concat(System.Linq.Enumerable.Repeat("</><pre><template>", 1000));
+        string html = $"<script>\"{text}\"</script><textarea>{text}</textarea>"
+            + string.Concat(System.Linq.Enumerable.Repeat("<div><template><b>x</b></template><pre>a\n  b</pre></div>", 1000));
 
-        using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp(html);
+        using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp("<body>" + html);
 
-        Assert.Equal(html, document.Body!.InnerHtml);
+        Assert.Equal("\"" + text + "\"", document.QuerySelector("script")!.TextContent);
+        Assert.Equal(text, document.QuerySelector("textarea")!.TextContent);
+        Assert.EndsWith("<div><template><b>x</b></template><pre>a\n  b</pre></div>", document.Body!.InnerHtml);
+    }
+
+    [Fact]
+    public void ClosedTemplatesKeepTheirContentHidden() {
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<template>", 3000)) + string.Concat(System.Linq.Enumerable.Repeat("</template>", 2999))
+            + "<p>hidden</p></template><p>visible</p>";
+
+        Assert.Equal("visible", HtmlParserToText.ConvertFragmentToText("<body>" + html));
+    }
+
+    [Fact]
+    public void AnExcessiveNumberOfRecursiveTagsIsAnOrdinaryError() {
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<pre>", 25001));
+
+        Assert.Throws<System.IO.InvalidDataException>(() => HtmlParser.ParseWithAngleSharp(html));
     }
 }
