@@ -29,4 +29,19 @@ public sealed class HtmlDomCommandSource {
 
     /// <summary>Whether the generated command should reference the caller's ProxyCredential variable.</summary>
     public bool UsesProxyCredential { get; set; }
+
+    /// <summary>Request-specific retry count that must be replayed.</summary>
+    public int? RetryCount { get; set; }
+
+    /// <summary>Whether the page was downloaded with a consistent set of browser headers.</summary>
+    public bool BrowserHeaders { get; set; }
+
+    /// <summary>Whether a blocked download may be rendered in a browser.</summary>
+    public bool RenderWhenBlocked { get; set; }
+
+    /// <summary>Whether a blocked download may continue in a visible browser.</summary>
+    public bool ResumeInBrowser { get; set; }
+
+    /// <summary>Whether the generated command should reference the caller's CdpEndpointUrl variable.</summary>
+    public bool UsesCdpEndpointUrl { get; set; }
 }

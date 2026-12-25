@@ -23,7 +23,7 @@ namespace PSParseHTML.PowerShell;
 /// </example>
 [Cmdlet(VerbsCommon.Find, "HtmlSelector", DefaultParameterSetName = ParameterSetContent)]
 [OutputType(typeof(HtmlDomSelectorCandidate), typeof(HtmlLearnedExtraction))]
-public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
+public sealed class CmdletFindHtmlSelector : AsyncUrlCmdlet {
     private const string ParameterSetContent = "Content";
     private const string ParameterSetFile = "File";
     private const string ParameterSetUrl = "Url";
@@ -68,14 +68,6 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
     [ValidateRange(1, int.MaxValue)]
     public int Limit { get; set; } = 10;
 
-    /// <summary>Proxy server address used when downloading by URL.</summary>
-    [Parameter(ParameterSetName = ParameterSetUrl)]
-    public string? Proxy { get; set; }
-
-    /// <summary>Credentials used with the proxy server.</summary>
-    [Parameter(ParameterSetName = ParameterSetUrl)]
-    public PSCredential? ProxyCredential { get; set; }
-
     /// <summary>User-Agent header used when downloading <see cref="Url"/>.</summary>
     [Parameter(ParameterSetName = ParameterSetUrl)]
     public string? UserAgent { get; set; }
@@ -87,7 +79,7 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
 
     /// <inheritdoc />
     protected override async Task ProcessRecordAsync() {
-        ValidateProxy(Proxy, ProxyCredential);
+        ValidateUrlParameters(UserAgent, Header);
         string html = await ReadHtmlAsync().ConfigureAwait(false);
         Uri? sourceUri = ParameterSetName == ParameterSetUrl ? _effectiveUrl ?? Url : BaseUrl;
         if (Example != null) {
@@ -115,7 +107,7 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
         }
 
         if (ParameterSetName == ParameterSetUrl) {
-            using HttpClient client = HttpClientHelper.Create(Proxy, ProxyCredential, UserAgent, Header);
+            using HttpClient client = await CreateUrlClientAsync(UserAgent, Header).ConfigureAwait(false);
             HtmlHttpTextResult result = await HtmlUtilities.GetTextWithProperEncodingAsync(
                 client,
                 Url.ToString(),
@@ -136,9 +128,14 @@ public sealed class CmdletFindHtmlSelector : AsyncPSCmdlet {
             case ParameterSetUrl:
                 source.Url = Url;
                 source.UserAgent = UserAgent;
-                source.Proxy = Proxy;
+                source.Proxy = FirstProxy;
                 source.UsesHeaders = Header != null;
                 source.UsesProxyCredential = ProxyCredential != null;
+                source.RetryCount = MyInvocation.BoundParameters.ContainsKey(nameof(RetryCount)) ? RetryCount : null;
+                source.BrowserHeaders = BrowserHeaders;
+                source.RenderWhenBlocked = RenderWhenBlocked;
+                source.ResumeInBrowser = ResumeInBrowser;
+                source.UsesCdpEndpointUrl = !string.IsNullOrWhiteSpace(CdpEndpointUrl);
                 break;
             case ParameterSetFile:
                 source.Path = Path.ToFullPath();

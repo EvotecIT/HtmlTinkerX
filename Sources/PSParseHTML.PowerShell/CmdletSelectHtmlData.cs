@@ -105,6 +105,7 @@ public sealed class CmdletSelectHtmlData : AsyncUrlCmdlet {
     /// <summary>Data families to include. Supported values include JsonLd, Microdata, OpenGraph, Meta, HeadLink, AppState, ScriptData, Token, Form, Link, and Asset.</summary>
     [Parameter]
     [ValidateNotNullOrEmpty]
+    [ArgumentCompleter(typeof(HtmlDataKindCompleter))]
     public string[]? Kind { get; set; }
 
     /// <summary>CSS selector matching each repeated item to convert into a PowerShell object.</summary>
@@ -114,7 +115,8 @@ public sealed class CmdletSelectHtmlData : AsyncUrlCmdlet {
     /// <summary>
     /// Property-to-selector map used with <see cref="ItemSelector"/>.
     /// String values read trimmed text; a selector ending in ::text reads the element's own text and
-    /// ::attr(name) reads an attribute, for example 'a::attr(href)'. Hashtable values can specify Selector, Attribute,
+    /// ::attr(name) reads an attribute, for example 'a::attr(href)'. A selector starting with + reads from the item's next sibling,
+    /// for example '+ tr .score'. Hashtable values can specify Selector, Attribute,
     /// ValueKind, All, Required, DefaultValue, ResolveUrl, Pattern, DataType, Culture, TreatEmptyAsMissing,
     /// MinimumValueCount, or MaximumValueCount.
     /// Pattern is a regular expression applied before conversion; its first group, or the whole match, is kept.
@@ -230,6 +232,12 @@ public sealed class CmdletSelectHtmlData : AsyncUrlCmdlet {
             }
 
             return;
+        }
+
+        foreach (string kind in Kind ?? []) {
+            if (!HtmlDataKindCompleter.Kinds.Contains(kind?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase)) {
+                WriteWarning($"Unknown kind '{kind}' matches nothing. Use {string.Join(", ", HtmlDataKindCompleter.Kinds)}.");
+            }
         }
 
         WriteObject(HtmlParsingToolbox.SelectData(html, Kind, baseUri).ToArray(), true);

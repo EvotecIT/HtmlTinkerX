@@ -119,6 +119,15 @@ public static partial class HtmlDomExtraction {
             prerequisites.Add("set $Header to the request headers");
         }
 
+        if (source.RetryCount != null) builder.Append(" -RetryCount ").Append(source.RetryCount.Value);
+        if (source.BrowserHeaders) builder.Append(" -BrowserHeaders");
+        if (source.RenderWhenBlocked) builder.Append(" -RenderWhenBlocked");
+        if (source.ResumeInBrowser) builder.Append(" -ResumeInBrowser");
+        if (source.UsesCdpEndpointUrl) {
+            builder.Append(" -CdpEndpointUrl $CdpEndpointUrl");
+            prerequisites.Add("set $CdpEndpointUrl to the address of your running browser");
+        }
+
         return new SuggestedCommandBuildResult {
             Command = builder.ToString(),
             IsReplayable = prerequisites.Count == 0,

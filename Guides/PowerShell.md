@@ -354,8 +354,10 @@ Select-HtmlData -Content $html -Example @{ Title = 'Desk'; Price = 120; Link = '
 - When two fields show the same value, a warning names them. Pass a second example to separate them:
   `-Example @{ Wins = 1; Losses = 1 }, @{ Wins = 3; Losses = 5 }`.
 - A value that is not on the page is an error that names the field.
-- All values of a record must be inside one repeated element. Layouts that spread a record over several
-  sibling rows need `-ItemSelector` and `-Property`.
+- A record can continue in up to three following siblings, such as a title row and its detail row, or a `dt`
+  and its `dd`. The learned selectors then start with `+`.
+- A value that lacks the class most other records use for it is left empty rather than guessed. If the page
+  really uses several classes, for example a sale price, give one example of each.
 
 `Find-HtmlSelector -Example` returns the rules instead of the records, so you can review them, change them
 or save them. Pass the page as a baseline to be told where the items went after a redesign:
@@ -369,6 +371,17 @@ $rules | Export-HtmlExtractionRecipe -Path .\products.json -BaselineContent $htm
 Select-HtmlData -Url 'https://example.com/products' -Recipe .\products.json
 ```
 
+You can write such rules yourself. `+` steps from the item to its next sibling, and the rest selects inside it.
+A missing sibling gives an empty value, never one from the next record:
+
+```powershell
+Select-HtmlData -Content $html -ItemSelector 'dt' -Property @{
+    Term    = @{ Self = $true }
+    Meaning = '+ dd'
+    Link    = '+ dd a::attr(href)'
+}
+```
+
 A property map also accepts `Pattern`, a regular expression that keeps only part of the value. The first
 group is used, or the whole match when there is no group. A value that does not match counts as missing:
 
@@ -377,6 +390,8 @@ Select-HtmlData -Content $html -ItemSelector 'article' -Property @{
     Stock = @{ Selector = '.availability'; Pattern = '(\d+) available'; DataType = [int] }
 }
 ```
+
+A setting the map does not know, such as `Type` instead of `DataType`, is an error.
 
 Run [Examples/Example-ExtractionByExample.ps1](../Examples/Example-ExtractionByExample.ps1) for the complete round trip.
 

@@ -62,4 +62,66 @@ Describe 'Extraction by example' {
         $lines.Count | Should -BeLessThan 10
         $lines[0] | Should -Match 'Text'
     }
+
+    It 'suggests a command that joins a row with the one after it' {
+        $html = '<table><tr class="top"><td>A</td></tr><tr><td><i class="n">4 votes</i></td></tr><tr class="top"><td>B</td></tr><tr><td><i class="n">7 votes</i></td></tr></table>'
+        $command = (Find-HtmlSelector -Content $html -Example @{ Name = 'A'; Votes = 4 }).SuggestedCommand
+
+        $records = @(& ([scriptblock]::Create($command)))
+        $records.Name | Should -Be 'A', 'B'
+        $records.Votes | Should -Be 4, 7
+    }
+
+    It 'names a property setting it does not know instead of ignoring it' {
+        { Select-HtmlData -Content $Page -ItemSelector '.card' -Property @{ Price = @{ Selector = '.price'; Type = [decimal] } } } |
+            Should -Throw -ExpectedMessage "*'Price'*'Type'*DataType*"
+    }
+
+    It 'warns about an unknown kind and still returns the known ones' {
+        $links = Select-HtmlData -Content $Page -Kind Link, Links -WarningVariable warnings -WarningAction SilentlyContinue
+
+        @($links).Count | Should -Be 3
+        "$warnings" | Should -Match "'Links'"
+    }
+
+    It 'completes <Expected> for "<Line>"' -ForEach @(
+        @{ Line = 'Select-HtmlData -Kind Open'; Expected = 'OpenGraph' }
+        @{ Line = 'Select-HtmlData -Kind Link,js'; Expected = 'JsonLd' }
+        @{ Line = 'Start-HtmlBrowserSession -Locale pl-'; Expected = 'pl-PL' }
+        @{ Line = 'Start-HtmlBrowserSession -BrowserChannel mse'; Expected = 'msedge' }
+        @{ Line = 'Select-JavaScriptAstNode -Type ImportDecl'; Expected = 'ImportDeclaration' }
+    ) {
+        (TabExpansion2 $Line $Line.Length).CompletionMatches.CompletionText | Should -Contain $Expected
+    }
+
+    It 'repeats the download options of Find-HtmlSelector in the suggested command' {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $url = "http://127.0.0.1:$($listener.LocalEndpoint.Port)/"
+        $server = [powershell]::Create().AddScript({
+            param($Listener, $Page)
+            # The first answer is a temporary failure, so the page only arrives when RetryCount is used.
+            foreach ($status in '503 Service Unavailable', '200 OK') {
+                $client = $Listener.AcceptTcpClient()
+                $stream = $client.GetStream()
+                $reader = [System.IO.StreamReader]::new($stream)
+                while ($reader.ReadLine()) { }
+                $body = [System.Text.Encoding]::UTF8.GetBytes($Page)
+                $head = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+                $stream.Write($head, 0, $head.Length)
+                $stream.Write($body, 0, $body.Length)
+                $client.Dispose()
+            }
+        }).AddArgument($listener).AddArgument($Page)
+        $pending = $server.BeginInvoke()
+        try {
+            $rules = Find-HtmlSelector -Url $url -RetryCount 2 -BrowserHeaders -Example @{ Name = 'Desk'; Price = 1080.5 }
+            $rules.ItemCount | Should -Be 3
+            $rules.SuggestedCommand | Should -Match '-RetryCount 2 -BrowserHeaders -ItemSelector'
+            $null = $server.EndInvoke($pending)
+        } finally {
+            $listener.Stop()
+            $server.Dispose()
+        }
+    }
 }

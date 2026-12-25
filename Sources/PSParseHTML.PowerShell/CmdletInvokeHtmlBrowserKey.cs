@@ -32,6 +32,7 @@ public sealed class CmdletInvokeHtmlBrowserKey : AsyncPSCmdlet {
 
     /// <summary>Key or key chord to send, such as Enter, Control+A, or ArrowDown.</summary>
     [Parameter(Mandatory = true, Position = 2)]
+    [ArgumentCompleter(typeof(BrowserKeyCompleter))]
     public string Key { get; set; } = string.Empty;
 
     /// <summary>Timeout in milliseconds.</summary>

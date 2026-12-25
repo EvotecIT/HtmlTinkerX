@@ -91,6 +91,7 @@ public sealed class CmdletSaveHtmlBrowserScreenshot : AsyncPSCmdlet {
     [Parameter(ParameterSetName = ParameterSetClip)]
     [Parameter(ParameterSetName = ParameterSetFileDefault)]
     [Parameter(ParameterSetName = ParameterSetFileClip)]
+    [ArgumentCompleter(typeof(BrowserChannelCompleter))]
     public string? BrowserChannel { get; set; }
 
     /// <summary>Proxy server address used when launching the browser.</summary>

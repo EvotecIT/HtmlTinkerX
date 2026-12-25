@@ -2,6 +2,7 @@ using HtmlTinkerX;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Management.Automation;
 
 namespace PSParseHTML.PowerShell;
@@ -10,6 +11,11 @@ namespace PSParseHTML.PowerShell;
 /// Converts PowerShell-friendly selector maps into the shared HtmlTinkerX DOM extraction model.
 /// </summary>
 internal static class HtmlDomPropertyMapConverter {
+    private static readonly string[] DefinitionKeys = {
+        "Selector", "Self", "Attribute", "ValueKind", "Value", "DataType", "Culture", "Pattern", "All", "Required", "DefaultValue", "Default",
+        "ResolveUrl", "TreatEmptyAsMissing", "MinimumValueCount", "MaximumValueCount"
+    };
+
     internal static IReadOnlyDictionary<string, HtmlDomFieldDefinition> Convert(IDictionary properties) {
         if (properties == null || properties.Count == 0) {
             throw new PSArgumentException("Property must contain at least one selector definition.");
@@ -57,6 +63,15 @@ internal static class HtmlDomPropertyMapConverter {
     }
 
     private static HtmlDomFieldDefinition ConvertDefinition(string propertyName, IDictionary map) {
+        // An ignored key would return plausible but wrong data, such as text for Type = [decimal].
+        foreach (object key in map.Keys) {
+            string name = key.ToString() ?? string.Empty;
+            if (DefinitionKeys.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+            string hint = name.Equals("Type", StringComparison.OrdinalIgnoreCase) ? " Use DataType to convert the value." : string.Empty;
+            throw new PSArgumentException(
+                $"Property '{propertyName}' has an unknown setting '{name}'.{hint} Supported settings: {string.Join(", ", DefinitionKeys)}.");
+        }
+
         HtmlDomFieldDefinition definition = new() {
             Selector = GetString(map, "Selector") ?? string.Empty,
             Attribute = GetString(map, "Attribute"),

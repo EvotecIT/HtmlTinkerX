@@ -157,6 +157,25 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_AcceptsAListInOneExampleAndASingleValueInAnother() {
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(Products, new[] {
+            Example(("Title", "Desk"), ("Tags", "office")), Example(("Title", "Comfortable chair"), ("Tags", new[] { "office", "seat", "sale" }))
+        });
+
+        Assert.Equal(new[] { 2, 1, 3, 0 }, Extract(Products, learned).Records.Select(static record => ((object?[])record.Values["Tags"]!).Length));
+    }
+
+    [Fact]
+    public void LearnFromExample_SkipsNumbersTooLargeToRead() {
+        string html = Rows(new[] { ("A", "5"), ("B", new string('9', 60)), ("C", "7") });
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "A"), ("Value", 5)));
+
+        Assert.Equal(new object?[] { 5, null, 7 }, Extract(html, learned).Records.Select(static record => record.Values["Value"]));
+        Assert.Throws<InvalidOperationException>(() => HtmlDomExtraction.LearnFromExample(html, Example(("Title", "A"), ("Value", 1e300))));
+    }
+
+    [Fact]
     public void LearnFromExample_IgnoresLinksThatCannotBeResolved() {
         string html = "<a href='//'>x</a><a href='http://'>y</a>" + Rows(new[] { ("A", "z"), ("B", "w") });
 

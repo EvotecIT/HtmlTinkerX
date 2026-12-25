@@ -51,6 +51,7 @@ public sealed class CmdletStartHtmlBrowserSession : AsyncPSCmdlet {
 
     /// <summary>Browser distribution channel, such as chrome, msedge, chromium, chrome-beta, or msedge-dev.</summary>
     [Parameter]
+    [ArgumentCompleter(typeof(BrowserChannelCompleter))]
     public string? BrowserChannel { get; set; }
 
     /// <summary>Path to a browser executable.</summary>
@@ -155,6 +156,7 @@ public sealed class CmdletStartHtmlBrowserSession : AsyncPSCmdlet {
 
     /// <summary>Locale used by the browser context, such as en-US or pl-PL.</summary>
     [Parameter]
+    [ArgumentCompleter(typeof(LocaleCompleter))]
     public string? Locale { get; set; }
 
     /// <summary>Viewport width in pixels.</summary>

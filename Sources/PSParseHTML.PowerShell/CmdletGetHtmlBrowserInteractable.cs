@@ -61,6 +61,7 @@ public sealed class CmdletGetHtmlBrowserInteractable : AsyncPSCmdlet {
     /// <summary>Browser distribution channel, such as chrome, msedge, chromium, chrome-beta, or msedge-dev.</summary>
     [Parameter(ParameterSetName = ParameterSetUrl)]
     [Parameter(ParameterSetName = ParameterSetFile)]
+    [ArgumentCompleter(typeof(BrowserChannelCompleter))]
     public string? BrowserChannel { get; set; }
 
     /// <summary>Reinstall browser runtimes when using <see cref="Url"/> or <see cref="Path"/>.</summary>

@@ -75,6 +75,7 @@ public sealed class CmdletSaveHtmlBrowserPdf : AsyncPSCmdlet {
     /// <summary>Browser distribution channel, such as chrome, msedge, chromium, chrome-beta, or msedge-dev.</summary>
     [Parameter(ParameterSetName = ParameterSetDefault)]
     [Parameter(ParameterSetName = ParameterSetFile)]
+    [ArgumentCompleter(typeof(BrowserChannelCompleter))]
     public string? BrowserChannel { get; set; }
 
     /// <summary>Show the browser instead of running headless.</summary>

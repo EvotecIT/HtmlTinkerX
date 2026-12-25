@@ -33,6 +33,7 @@ public sealed class CmdletNewHtmlBrowserProfile : AsyncPSCmdlet {
 
     /// <summary>Browser distribution channel, such as chrome, msedge, chromium, chrome-beta, or msedge-dev.</summary>
     [Parameter]
+    [ArgumentCompleter(typeof(BrowserChannelCompleter))]
     public string? BrowserChannel { get; set; }
 
     /// <summary>Path to a browser executable.</summary>
@@ -50,6 +51,7 @@ public sealed class CmdletNewHtmlBrowserProfile : AsyncPSCmdlet {
 
     /// <summary>Locale used by the browser context.</summary>
     [Parameter]
+    [ArgumentCompleter(typeof(LocaleCompleter))]
     public string? Locale { get; set; }
 
     /// <summary>Timezone identifier used by the browser JavaScript runtime.</summary>

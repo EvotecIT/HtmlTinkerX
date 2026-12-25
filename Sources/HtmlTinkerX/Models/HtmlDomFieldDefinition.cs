@@ -6,7 +6,8 @@ namespace HtmlTinkerX;
 /// Defines how one property is extracted relative to a selected HTML item.
 /// </summary>
 public sealed class HtmlDomFieldDefinition {
-    /// <summary>CSS selector evaluated relative to each selected item. An empty selector reads the item itself.</summary>
+    /// <summary>CSS selector evaluated relative to each selected item. An empty selector reads the item itself.
+    /// A selector starting with + reads from the item's next sibling, for example <c>+ dd</c> or <c>+ tr .score</c>.</summary>
     public string Selector { get; set; } = string.Empty;
 
     /// <summary>Attribute to read instead of element text.</summary>
