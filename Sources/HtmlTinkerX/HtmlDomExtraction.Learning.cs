@@ -29,6 +29,7 @@ public static partial class HtmlDomExtraction {
     private const int MaximumContainerClimb = 3;
     // A record can continue in this many siblings after the element that starts it.
     private const int MaximumSiblingSteps = 3;
+    private const string PeriodicSelector = ":nth-child(";
     private const int CoverageSampleSize = 60;
     private const int FinalSampleSize = 2000;
     private const int MaximumContextLength = 80;
@@ -102,6 +103,18 @@ public static partial class HtmlDomExtraction {
                 LearnedCandidate? candidate = EvaluateItemSelector(index, selector, record.Start, 0, examples, matches, effectiveBaseUri, best?.Score ?? 0, siblingSteps: record.Steps);
                 if (candidate != null && candidate.Count > 1 && (enclosing == null || candidate.Count >= 2 * enclosing.Count)
                     && (best == null || candidate.Score > best.Score)) best = candidate;
+            }
+        }
+
+        if (ReferenceEquals(best, enclosing)) {
+            // Nothing marks where a record starts, as in plain rows that alternate, so only the position is left.
+            foreach (SiblingRecord record in siblingRecords) {
+                foreach (string selector in BuildPeriodicSelectors(index, record)) {
+                    LearnedCandidate? candidate = EvaluateItemSelector(index, selector, record.Start, 0, examples, matches, effectiveBaseUri, best?.Score ?? 0, siblingSteps: record.Steps);
+                    if (candidate != null && candidate.Count > 1 && candidate.Coverage >= 0.9
+                        && (enclosing == null || candidate.Count >= 2 * enclosing.Count)
+                        && (best == null || candidate.Score > best.Score)) best = candidate;
+                }
             }
         }
 
@@ -424,6 +437,20 @@ public static partial class HtmlDomExtraction {
         }
     }
 
+    // Every second row, or every third when a spacer separates the records.
+    private static IEnumerable<string> BuildPeriodicSelectors(HtmlDomIndex index, SiblingRecord record) {
+        IElement? parent = record.Start.ParentElement;
+        if (parent == null) yield break;
+        int position = 1;
+        for (IElement? before = index.GetPreviousSibling(record.Start); before != null; before = index.GetPreviousSibling(before)) position++;
+        for (int period = record.Steps + 1; period <= record.Steps + 2; period++) {
+            string offset = position % period == 0 ? string.Empty : "+" + (position % period);
+            foreach (string parentSelector in BuildLocalSelectors(parent)) {
+                yield return $"{parentSelector} > {record.Start.LocalName}{PeriodicSelector}{period}n{offset})";
+            }
+        }
+    }
+
     private static IEnumerable<string> BuildLocalSelectors(IElement element) {
         string[] classes = element.ClassList
             .Where(static name => SafeCssIdentifier.IsMatch(name) && !IsUnstableClass(name))
@@ -682,6 +709,11 @@ public static partial class HtmlDomExtraction {
             warnings.Add("Only the example record was found. The other records may use different markup; add a second example to connect them.");
         }
 
+        bool periodic = best.Selector.Contains(PeriodicSelector);
+        if (periodic) {
+            warnings.Add("Records are found by counting rows because nothing in the markup shows where one starts. An extra row, such as an advert, would shift the ones after it.");
+        }
+
         HtmlLearnedField[] fields = best.Rules.Select(static rule => new HtmlLearnedField {
             Name = rule.Name,
             Definition = rule.Definition,
@@ -703,7 +735,7 @@ public static partial class HtmlDomExtraction {
         return new HtmlLearnedExtraction {
             ItemSelector = best.Selector,
             ItemCount = best.Count,
-            Confidence = best.Count >= 3 && best.Coverage >= 0.9 && fields.Length > 1 ? "High" : best.Count >= 2 && best.Coverage >= 0.6 ? "Medium" : "Low",
+            Confidence = !periodic && best.Count >= 3 && best.Coverage >= 0.9 && fields.Length > 1 ? "High" : best.Count >= 2 && best.Coverage >= 0.6 ? "Medium" : "Low",
             Fields = fields,
             Properties = properties,
             BaseUri = baseUri,

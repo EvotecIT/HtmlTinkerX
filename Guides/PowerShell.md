@@ -355,7 +355,8 @@ Select-HtmlData -Content $html -Example @{ Title = 'Desk'; Price = 120; Link = '
   `-Example @{ Wins = 1; Losses = 1 }, @{ Wins = 3; Losses = 5 }`.
 - A value that is not on the page is an error that names the field.
 - A record can continue in up to three following siblings, such as a title row and its detail row, or a `dt`
-  and its `dd`. The learned selectors then start with `+`.
+  and its `dd`. The learned selectors then start with `+`. When nothing marks where a record starts, rows are
+  counted instead and a warning says so.
 - A value that lacks the class most other records use for it is left empty rather than guessed. If the page
   really uses several classes, for example a sale price, give one example of each.
 

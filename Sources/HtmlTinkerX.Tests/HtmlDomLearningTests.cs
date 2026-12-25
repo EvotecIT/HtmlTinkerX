@@ -222,6 +222,21 @@ public class HtmlDomLearningTests {
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("<tr></tr>")]
+    public void LearnFromExample_CountsPlainRowsWhenNothingMarksWhereARecordStarts(string gap) {
+        string html = "<table><tr><th>Book</th></tr>" + string.Join(gap, new[] { ("Emma", "$5"), ("Dune", "$7"), ("Ulysses", "$9") }
+            .Select(static book => $"<tr><td>{book.Item1}</td></tr><tr><td>{book.Item2}</td></tr>")) + "</table>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "Emma"), ("Price", 5)));
+        IReadOnlyList<HtmlDomExtractionRecord> records = Extract(html, learned).Records;
+
+        Assert.Equal(new object?[] { "Emma", "Dune", "Ulysses" }, records.Select(static record => record.Values["Title"]));
+        Assert.Equal(new object?[] { 5, 7, 9 }, records.Select(static record => record.Values["Price"]));
+        Assert.Contains(learned.Warnings, static warning => warning.Contains("counting rows"));
+    }
+
+    [Theory]
     [InlineData("+ dd", "one")]
     [InlineData("+dd + dd b", "2")]
     [InlineData("+ dd + dd > b", null)]
