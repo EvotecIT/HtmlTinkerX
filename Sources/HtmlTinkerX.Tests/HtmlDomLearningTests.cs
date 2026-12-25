@@ -200,6 +200,23 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_ReadsNumbersThatStartWithTheDecimalSeparator() {
+        const string html = "<p><b>A</b><i>$1.50</i></p><p><b>B</b><i>$.75</i></p><p><b>C</b><i>No.5</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Price", 1.5m)));
+
+        Assert.Equal(new object?[] { 1.5m, 0.75m, 5m }, Extract(html, learned).Records.Select(static record => record.Values["Price"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_KeepsADifferentBaseUrlInTheCommandForADownloadedPage() {
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample("<p><b>A</b></p><p><b>B</b></p>", new[] { Example(("Name", "A")) },
+            commandSource: new HtmlDomCommandSource { Url = new Uri("https://origin.example/list"), BaseUri = new Uri("https://cdn.example/") });
+
+        Assert.Contains("-Url 'https://origin.example/list' -BaseUrl 'https://cdn.example/'", learned.SuggestedCommand, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LearnFromExample_FindsTheRecordAPartialSecondExampleDescribes() {
         const string html = """
             <ul><li class="r"><b data-ordinal="9">A</b><span class="stock">1</span></li>

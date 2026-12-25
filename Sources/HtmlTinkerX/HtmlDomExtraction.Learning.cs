@@ -11,7 +11,8 @@ namespace HtmlTinkerX;
 
 /// <summary>Learns record and field selectors from example values that are visible on the page.</summary>
 public static partial class HtmlDomExtraction {
-    private const string UnsignedNumberPattern = @"\d+(?:[ \u00A0\u202F'\u2019]\d{3}(?!\d)|[.,]\d+)*";
+    // A price below one can start with the separator, as in $.75. After a letter it is punctuation, as in No.5 or Rs.500.
+    private const string UnsignedNumberPattern = @"(?:(?<![\p{L}\d.,])[.,])?\d+(?:[ \u00A0\u202F'\u2019]\d{3}(?!\d)|[.,]\d+)*";
     // First number in a text, with grouped thousands and decimals in any common notation. A hyphen inside a code such as
     // SKU-15 is not a sign.
     private const string NumberPattern = @"(?:(?<![\p{L}\d])[-+\u2212])?" + UnsignedNumberPattern;

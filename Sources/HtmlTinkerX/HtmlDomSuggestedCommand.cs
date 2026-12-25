@@ -86,7 +86,7 @@ public static partial class HtmlDomExtraction {
             prerequisites.Add($"set {expression} to the HTML content");
         }
 
-        if (source.Url == null && source.BaseUri != null) {
+        if (source.BaseUri != null && source.BaseUri != source.Url) {
             if (!HasSensitiveValue(source.BaseUri)) {
                 builder.Append(" -BaseUrl '").Append(EscapePowerShellSingleQuotedString(source.BaseUri.AbsoluteUri)).Append('\'');
             } else {
