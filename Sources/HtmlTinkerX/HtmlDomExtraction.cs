@@ -294,6 +294,7 @@ public static partial class HtmlDomExtraction {
         }
 
         matchCount = matches.Count;
+        // A pattern says what the value must look like. When the first match differs the value is missing, not somewhere else.
         IEnumerable<object?> values = matches
             .Select(match => valueSelector == null
                 ? ReadElementValue(match, definition, baseUri, index)
@@ -301,6 +302,13 @@ public static partial class HtmlDomExtraction {
             .Select(value => ApplyFieldPattern(value, definition, propertyName))
             .Where(value => value != null
                 && (!definition.TreatEmptyAsMissing || !string.IsNullOrWhiteSpace(value as string)));
+        if (!definition.All && definition.Pattern != null && matches.Count > 1) {
+            object? first = valueSelector == null
+                ? ReadElementValue(matches[0], definition, baseUri, index)
+                : valueSelector.Read(matches[0], definition.ResolveUrl, baseUri);
+            if (ApplyFieldPattern(first, definition, propertyName) == null) return Array.Empty<object?>();
+        }
+
         // An indexed read only needs the value it returns, unless the rule also counts values.
         bool firstOnly = index != null && !definition.All && definition.MinimumValueCount == null && definition.MaximumValueCount == null;
         return (firstOnly ? values.Take(1) : values).ToArray();

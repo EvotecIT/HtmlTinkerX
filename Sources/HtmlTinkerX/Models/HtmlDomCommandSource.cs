@@ -42,6 +42,15 @@ public sealed class HtmlDomCommandSource {
     /// <summary>Whether a blocked download may continue in a visible browser.</summary>
     public bool ResumeInBrowser { get; set; }
 
+    /// <summary>Request-specific wait, in seconds, for a download that continues in a visible browser.</summary>
+    public int? ResumeTimeoutSeconds { get; set; }
+
+    /// <summary>Directory of the development cache that must be replayed.</summary>
+    public string? ReplayCache { get; set; }
+
+    /// <summary>Whether the generated command should reference the caller's Proxy variable, for example for several proxies.</summary>
+    public bool UsesProxyVariable { get; set; }
+
     /// <summary>Whether the generated command should reference the caller's CdpEndpointUrl variable.</summary>
     public bool UsesCdpEndpointUrl { get; set; }
 }

@@ -74,6 +74,14 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_KeepsARowTogetherWhenItsCellsAlternate() {
+        string html = "<table>" + string.Concat(Enumerable.Range(1, 8).Select(static number =>
+            $"<tr><td>City {number}</td><td>{number}00</td><td>x{number}</td><td>{number}0</td><td>y{number}</td><td>{number}</td></tr>")) + "</table>";
+
+        Assert.Equal(8, HtmlDomExtraction.LearnFromExample(html, Example(("Name", "City 2"), ("Size", 200))).ItemCount);
+    }
+
+    [Fact]
     public void LearnFromExample_ReadsAValueInsideFixedWords() {
         const string html = "<p class='by'>Posted by Ada (author)</p><p class='by'>Posted by Grace (author)</p>";
 
@@ -222,6 +230,61 @@ public class HtmlDomLearningTests {
     }
 
     [Theory]
+    [InlineData("tr class='t'", "tr class='d'", "tr")]
+    [InlineData("tr class='t'", "tr", "tr")]
+    public void LearnFromExample_DoesNotReadTheNextRecordWhenADetailRowIsMissing(string title, string detail, string tag) {
+        string Title(string text) => $"<{title}><td>{text}</td></{tag}>";
+        string Detail(string text) => $"<{detail}><td>{text}</td></{tag}>";
+        string html = "<table>" + Title("Alpha") + Detail("Red") + Title("Beta") + Title("Gamma") + Detail("Blue") + Title("Delta") + Detail("Green") + "</table>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "Alpha"), ("Colour", "Red")));
+
+        Assert.Equal(new object?[] { "Red", null, "Blue", "Green" }, Extract(html, learned).Records.Select(static record => record.Values["Colour"]));
+    }
+
+    [Theory]
+    [InlineData("<td>12</td><td class='n'>Ann</td><td>5</td>", "<td>n/a</td><td class='n'>Bob</td><td>7</td>", "<td>3</td><td class='n'>Cid</td><td>8</td>", 12)]
+    [InlineData("<td class='n'>Ann</td><td><a href='/ann'>x</a><a href='/help'>h</a></td>", "<td class='n'>Bob</td><td><a>x</a><a href='/help'>h</a></td>", "<td class='n'>Cid</td><td><a href='/cid'>x</a><a href='/help'>h</a></td>", "/ann")]
+    public void LearnFromExample_LeavesAnUnreadableValueEmptyInsteadOfReadingTheNextOne(string ann, string bob, string cid, object value) {
+        string html = $"<table><tr>{ann}</tr><tr>{bob}</tr><tr>{cid}</tr></table>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "Ann"), ("Value", value)));
+
+        Assert.Equal(new[] { false, true, false }, Extract(html, learned).Records.Select(static record => record.Values["Value"] == null));
+    }
+
+    [Fact]
+    public void LearnFromExample_KeepsRecordsThatOnlyHaveATitle() {
+        string html = "<ul>" + string.Concat(Enumerable.Range(1, 6).Select(static number =>
+            $"<li class='r'><b class='t'>T{number}</b><i class='p'>{number}.50</i><u class='s'>in {number}</u></li>")) + "<li class='r'><b class='t'>Lonely</b></li></ul>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "T1"), ("Price", 1.5m), ("Stock", "in 1")));
+
+        Assert.Equal("Lonely", Extract(html, learned).Records[6].Values["Title"]);
+    }
+
+    [Fact]
+    public void LearnFromExample_DoesNotInventASecondRecordFromTheDetailRow() {
+        const string html = "<table><tr><td>Alpha</td></tr><tr><td>5</td></tr></table>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Title", "Alpha"), ("Value", 5)));
+
+        Assert.Equal("Alpha", Assert.Single(Extract(html, learned).Records).Values["Title"]);
+        Assert.NotEmpty(learned.Warnings);
+    }
+
+    [Theory]
+    [InlineData("user:secret@127.0.0.1:8080", "https://example.org/")]
+    [InlineData("http://user:secret@127.0.0.1:8080", "https://user:secret@example.org/?token=secret")]
+    public void SuggestedCommand_DoesNotContainCredentials(string proxy, string baseUrl) {
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(Products, new[] { Example(("Title", "Desk")) },
+            commandSource: new HtmlDomCommandSource { Proxy = proxy, BaseUri = new Uri(baseUrl) });
+
+        Assert.DoesNotContain("secret", learned.SuggestedCommand);
+        Assert.Contains("-Proxy $Proxy", learned.SuggestedCommand);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("<tr></tr>")]
     public void LearnFromExample_CountsPlainRowsWhenNothingMarksWhereARecordStarts(string gap) {
@@ -241,12 +304,13 @@ public class HtmlDomLearningTests {
     [InlineData("+dd + dd b", "2")]
     [InlineData("+ dd + dd > b", null)]
     [InlineData("+ dd[title='a + b']::attr(title)", "a + b")]
+    [InlineData("+ .\\31 a", "one")]
     [InlineData("+ dt", "")]
     [InlineData("~ dd", null)]
     [InlineData("+ dd, + dt", null)]
     [InlineData("+ [", null)]
     public void ExtractReport_ReadsFollowingSiblings(string selector, string? expected) {
-        const string html = "<dl><dt>A</dt><dd title='a + b'>one</dd><dd><i><b>2</b></i></dd></dl>";
+        const string html = "<dl><dt>A</dt><dd class='1a' title='a + b'>one</dd><dd><i><b>2</b></i></dd></dl>";
         Dictionary<string, HtmlDomFieldDefinition> properties = new() { ["Value"] = new() { Selector = selector } };
 
         if (expected == null) {

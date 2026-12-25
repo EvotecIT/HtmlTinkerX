@@ -106,13 +106,12 @@ public static partial class HtmlDomExtraction {
             }
         }
 
-        if (ReferenceEquals(best, enclosing)) {
+        if (best == null || (ReferenceEquals(best, enclosing) && best.Count == 1)) {
             // Nothing marks where a record starts, as in plain rows that alternate, so only the position is left.
             foreach (SiblingRecord record in siblingRecords) {
                 foreach (string selector in BuildPeriodicSelectors(index, record)) {
                     LearnedCandidate? candidate = EvaluateItemSelector(index, selector, record.Start, 0, examples, matches, effectiveBaseUri, best?.Score ?? 0, siblingSteps: record.Steps);
                     if (candidate != null && candidate.Count > 1 && candidate.Coverage >= 0.9
-                        && (enclosing == null || candidate.Count >= 2 * enclosing.Count)
                         && (best == null || candidate.Score > best.Score)) best = candidate;
                 }
             }
@@ -412,9 +411,36 @@ public static partial class HtmlDomExtraction {
         for (int step = 0; part != null && step <= steps; step++, part = index.GetNextSibling(part)) yield return part;
     }
 
-    private static int CountOverlaps(HtmlDomIndex index, IReadOnlyList<IElement> items, int siblingSteps) {
-        HashSet<int> starts = new(items.Select(index.GetPosition));
-        return items.Count(item => GetRecordElements(index, item, siblingSteps).Skip(1).Any(part => starts.Contains(index.GetPosition(part))));
+    private static bool CrossesRecord(HtmlDomIndex index, IElement start, int steps, HashSet<int> starts) =>
+        steps > 0 && GetRecordElements(index, start, steps).Skip(1).Any(part => starts.Contains(index.GetPosition(part)));
+
+    // "+ tr:not(.story)" stops at the next record when a detail row is missing; "+ tr.detail" also tells optional rows apart.
+    private static IEnumerable<string> BuildSiblingPrefixes(IElement[] parts, int step, string itemQualifier) {
+        if (step == 0) return new[] { string.Empty };
+        string Bounded(IElement part) => part.LocalName == parts[0].LocalName && itemQualifier.Length > 0
+            ? $"{part.LocalName}:not({itemQualifier})" : part.LocalName;
+        string Named(IElement part) {
+            string selector = BuildLocalSelectors(part).First();
+            return selector.IndexOf('.') > 0 && !part.Matches(parts[0].LocalName + itemQualifier) ? selector : Bounded(part);
+        }
+
+        IElement[] walked = parts.Skip(1).Take(step).ToArray();
+        return new[] {
+            string.Concat(walked.Select(part => $"+ {Bounded(part)} ")),
+            string.Concat(walked.Select(part => $"+ {Named(part)} "))
+        }.Distinct();
+    }
+
+    /// <summary>What tells an item apart from other elements with its tag: ".story" in "table > tr.story".</summary>
+    private static string GetItemQualifier(string selector) {
+        int refinement = selector.IndexOf(":has(", StringComparison.Ordinal);
+        string compound = (refinement < 0 ? selector : selector.Substring(0, refinement));
+        for (int end = FindTopLevel(compound, CompoundEnd, 0); end >= 0; end = FindTopLevel(compound, CompoundEnd, 0)) {
+            compound = compound.Substring(end + 1);
+        }
+
+        int qualifier = compound.IndexOfAny(SelectorQualifiers);
+        return qualifier < 0 || compound.IndexOf(PeriodicSelector, StringComparison.Ordinal) >= 0 ? string.Empty : compound.Substring(qualifier);
     }
 
     private static int[] GetSortedPositions(HtmlDomIndex index, IEnumerable<ExampleMatch> matches) =>
@@ -489,10 +515,14 @@ public static partial class HtmlDomExtraction {
             exampleItems[example] = found;
         }
 
+        HashSet<int> starts = new(items.Select(index.GetPosition));
+        // An item that is also the next part of a record means the selector does not mark where records start.
+        if (siblingSteps > 0 && (exampleItems.Any(start => CrossesRecord(index, start, siblingSteps, starts))
+            || 2 * items.Count(start => CrossesRecord(index, start, siblingSteps, starts)) > items.Count)) return null;
         IElement[] sample = SampleItems(items, exampleItems, sampleSize);
         List<LearnedRule> rules = new();
         foreach (string name in examples[0].Keys) {
-            LearnedRule? rule = FindBestRule(index, name, exampleItems, sample, examples, matches[0][name], baseUri, siblingSteps);
+            LearnedRule? rule = FindBestRule(index, name, exampleItems, sample, examples, matches[0][name], baseUri, siblingSteps, starts, GetItemQualifier(selector));
             if (rule == null) return null;
             rules.Add(rule);
         }
@@ -500,8 +530,6 @@ public static partial class HtmlDomExtraction {
         double coverage = rules.Average(static rule => rule.Coverage);
         double score = rules.Average(static rule => rule.Coverage * (0.7 + (0.3 * rule.Resemblance))) * evidence;
         if (HasNestedItems(index, items)) score *= 0.5;
-        // An item that is also the next part of the previous record means the selector does not mark where records start.
-        if (siblingSteps > 0 && 2 * CountOverlaps(index, items, siblingSteps) > items.Count) return null;
         // Records of one list sit at the same depth under the same tags; unrelated elements with that selector rarely do.
         score *= 0.5 + (0.5 * sample.Count(candidate => index.HasSameTagPath(candidate, item)) / sample.Length);
         score *= 0.75 + (0.25 * sample.Count(candidate => SharesClass(candidate, item)) / sample.Length);
@@ -528,7 +556,8 @@ public static partial class HtmlDomExtraction {
 
     private static LearnedRule? FindBestRule(
         HtmlDomIndex index, string name, IElement[] exampleItems, IElement[] sample,
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> examples, List<ExampleMatch> matches, Uri? baseUri, int siblingSteps) {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> examples, List<ExampleMatch> matches, Uri? baseUri, int siblingSteps,
+        HashSet<int> starts, string itemQualifier) {
         object?[] shown = examples.SelectMany(example => example.Where(field => field.Key.Equals(name, StringComparison.OrdinalIgnoreCase)))
             .Select(static field => field.Value).ToArray();
         bool all = shown.Any(IsList);
@@ -538,7 +567,7 @@ public static partial class HtmlDomExtraction {
         foreach (ExampleMatch match in matches) {
             int step = Array.FindIndex(parts, part => index.Contains(part, match.Element));
             if (step < 0) continue;
-            string prefix = string.Concat(parts.Skip(1).Take(step).Select(static part => "+ " + part.LocalName + " "));
+            foreach (string prefix in BuildSiblingPrefixes(parts, step, itemQualifier))
             foreach (string selector in BuildFieldSelectors(index, parts[step], match.Element)) {
                 // Otherwise the rule reads the example through a later match, and a missing value would return its neighbour.
                 if (!all && selector.Length > 0 && !ReferenceEquals(index.First(parts[step], selector), match.Element)) continue;
@@ -553,6 +582,7 @@ public static partial class HtmlDomExtraction {
                 int read = 0;
                 int truncated = 0;
                 int unlike = 0;
+                int misplaced = 0;
                 double resemblance = 0;
                 int examplesRead = definition.All ? ((object?[])ReadLearnedValue(index, exampleItems[0], definition, name, baseUri)!).Length : 1;
                 foreach (IElement item in sample) {
@@ -561,7 +591,11 @@ public static partial class HtmlDomExtraction {
                     read++;
                     IElement source = GetRecordElements(index, item, step).Last();
                     resemblance += GetResemblance(index, source, selector, match.Element);
-                    if (!HasExampleClass(source, selector.Length == 0 ? source : index.First(source, selector)!, parts[step], match.Element)) unlike++;
+                    IElement first = selector.Length == 0 ? source : index.First(source, selector)!;
+                    if (!HasExampleClass(source, first, parts[step], match.Element) || (step > 0 && !SharesClass(source, parts[step]))) unlike++;
+                    // The value belongs to the next record, or to a later element because the first one lacks the attribute.
+                    if (CrossesRecord(index, item, step, starts)
+                        || (definition.Attribute != null && !first.HasAttribute(definition.Attribute))) misplaced++;
                     if (value is string title && (title.EndsWith("...", StringComparison.Ordinal) || title.EndsWith("\u2026", StringComparison.Ordinal))) truncated++;
                 }
 
@@ -570,7 +604,7 @@ public static partial class HtmlDomExtraction {
                 // A list rule that also reads other values from the example record is the wrong rule, however often it matches.
                 // Lists often shorten visible titles and keep the full text in an attribute.
                 // When most records mark the value with the example's class, a value without it is something else. Missing beats wrong.
-                double suspicious = 2 * unlike < read ? 1.5 * unlike / sample.Length : 0;
+                double suspicious = 1.5 * (misplaced + (2 * unlike < read ? unlike : 0)) / sample.Length;
                 double score = coverage - suspicious - (definition.All ? (double)(examplesRead - GetExampleValues(examples[0][name]).Length) / examplesRead : 0)
                     - (0.1 * (1 - resemblance))
                     - (0.1 * truncated / sample.Length) - GetSelectorPenalty(definition.Selector)
@@ -578,7 +612,7 @@ public static partial class HtmlDomExtraction {
                     - (definition.Pattern?[0] == '^' && definition.DataType != null ? 0.005 : 0)
                     - (definition.DataType == typeof(long) ? 0.0001 : definition.DataType == typeof(decimal) ? 0.0002 : 0);
                 if (best == null || score > best.Score) {
-                    best = new LearnedRule(name, definition, coverage, resemblance, score, index.GetPosition(match.Element));
+                    best = new LearnedRule(name, definition, coverage, resemblance, score, match.Element, index.GetPosition(match.Element), step, selector);
                 }
             }
         }
@@ -693,14 +727,13 @@ public static partial class HtmlDomExtraction {
         return result;
     }
 
-    // A dropped element may have a stray value, such as a link in a header cell, but not most of a record.
-    // The element that starts a record with siblings holds only part of it, so there any value counts.
+    // A dropped element may have a stray value, such as a link in a header cell, but nothing where a record has its value.
     private static bool KeepsEveryRecord(HtmlDomIndex index, LearnedCandidate best, string refinedSelector, Uri? baseUri) {
-        int allowed = best.SiblingSteps > 0 ? 0 : (best.Rules.Length - 1) / 2;
         return index.Select(index.Document.DocumentElement, best.Selector)!
             .Where(item => !index.Matches(item, refinedSelector))
-            .All(item => best.Rules.Count(rule => ReadLearnedValue(index, item, rule.Definition, rule.Name, baseUri)
-                is not (null or "" or object?[] { Length: 0 })) <= allowed);
+            .All(item => !best.Rules.Any(rule => ReadLearnedValue(index, item, rule.Definition, rule.Name, baseUri)
+                    is not (null or "" or object?[] { Length: 0 })
+                && GetResemblance(index, GetRecordElements(index, item, rule.Step).Last(), rule.PartSelector, rule.Example) >= 1));
     }
 
     private static HtmlLearnedExtraction DescribeLearned(LearnedCandidate best, Uri? baseUri, HtmlDomCommandSource? commandSource) {
@@ -791,13 +824,17 @@ public static partial class HtmlDomExtraction {
     }
 
     private sealed class LearnedRule {
-        internal LearnedRule(string name, HtmlDomFieldDefinition definition, double coverage, double resemblance, double score, int position) {
+        internal LearnedRule(string name, HtmlDomFieldDefinition definition, double coverage, double resemblance, double score,
+            IElement example, int position, int step, string partSelector) {
             Name = name;
             Definition = definition;
             Coverage = coverage;
             Resemblance = resemblance;
             Score = score;
+            Example = example;
             Position = position;
+            Step = step;
+            PartSelector = partSelector;
         }
 
         internal string Name { get; }
@@ -805,7 +842,11 @@ public static partial class HtmlDomExtraction {
         internal double Coverage { get; }
         internal double Resemblance { get; }
         internal double Score { get; }
+        internal IElement Example { get; }
         internal int Position { get; }
+        /// <summary>Siblings between the item and the part that holds the value.</summary>
+        internal int Step { get; }
+        internal string PartSelector { get; }
     }
 
     private sealed class LearnedCandidate {

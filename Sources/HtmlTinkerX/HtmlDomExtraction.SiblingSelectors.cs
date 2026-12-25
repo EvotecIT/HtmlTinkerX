@@ -72,6 +72,13 @@ public static partial class HtmlDomExtraction {
             char current = selector[position];
             if (current == '\\') {
                 position++;
+                // A hexadecimal escape has up to six digits and may end with one space: ".\31 a".
+                int digits = 0;
+                while (digits < 6 && position + digits < selector.Length && Uri.IsHexDigit(selector[position + digits])) digits++;
+                if (digits > 0) {
+                    position += digits - 1;
+                    if (position + 1 < selector.Length && char.IsWhiteSpace(selector[position + 1])) position++;
+                }
             } else if (quote != '\0') {
                 if (current == quote) quote = '\0';
             } else if (current is '"' or '\'') {

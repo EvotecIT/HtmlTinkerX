@@ -66,14 +66,13 @@ public static partial class HtmlDomExtraction {
         StringBuilder builder = new();
         List<string> prerequisites = new();
         if (source.Url != null) {
-            string redactedUrl = HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(source.Url.AbsoluteUri);
-            if (redactedUrl.Equals(source.Url.AbsoluteUri, StringComparison.Ordinal)) {
+            if (!HasSensitiveValue(source.Url)) {
                 builder.Append("-Url '")
                     .Append(EscapePowerShellSingleQuotedString(source.Url.AbsoluteUri))
                     .Append('\'');
             } else {
                 builder.Append("-Url $Url");
-                prerequisites.Add("set $Url to the original URL because its query contains sensitive values");
+                prerequisites.Add("set $Url to the original URL because it contains sensitive values");
             }
         } else if (!string.IsNullOrWhiteSpace(source.Path)) {
             builder.Append("-Path '")
@@ -88,9 +87,12 @@ public static partial class HtmlDomExtraction {
         }
 
         if (source.Url == null && source.BaseUri != null) {
-            builder.Append(" -BaseUrl '")
-                .Append(EscapePowerShellSingleQuotedString(source.BaseUri.AbsoluteUri))
-                .Append('\'');
+            if (!HasSensitiveValue(source.BaseUri)) {
+                builder.Append(" -BaseUrl '").Append(EscapePowerShellSingleQuotedString(source.BaseUri.AbsoluteUri)).Append('\'');
+            } else {
+                builder.Append(" -BaseUrl $BaseUrl");
+                prerequisites.Add("set $BaseUrl to the original base URL because it contains sensitive values");
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(source.UserAgent)) {
@@ -99,9 +101,9 @@ public static partial class HtmlDomExtraction {
                 .Append('\'');
         }
 
-        if (!string.IsNullOrWhiteSpace(source.Proxy)) {
-            if (Uri.TryCreate(source.Proxy, UriKind.Absolute, out Uri? proxyUri)
-                && string.IsNullOrEmpty(proxyUri!.UserInfo)) {
+        if (source.UsesProxyVariable || !string.IsNullOrWhiteSpace(source.Proxy)) {
+            // "user:password@host:8080" has no scheme, so Uri would take the user name for one.
+            if (!source.UsesProxyVariable && source.Proxy!.IndexOf('@') < 0) {
                 builder.Append(" -Proxy '")
                     .Append(EscapePowerShellSingleQuotedString(source.Proxy!))
                     .Append('\'');
@@ -123,6 +125,10 @@ public static partial class HtmlDomExtraction {
         if (source.BrowserHeaders) builder.Append(" -BrowserHeaders");
         if (source.RenderWhenBlocked) builder.Append(" -RenderWhenBlocked");
         if (source.ResumeInBrowser) builder.Append(" -ResumeInBrowser");
+        if (source.ResumeTimeoutSeconds != null) builder.Append(" -ResumeTimeoutSeconds ").Append(source.ResumeTimeoutSeconds.Value);
+        if (!string.IsNullOrWhiteSpace(source.ReplayCache)) {
+            builder.Append(" -ReplayCache '").Append(EscapePowerShellSingleQuotedString(source.ReplayCache!)).Append('\'');
+        }
         if (source.UsesCdpEndpointUrl) {
             builder.Append(" -CdpEndpointUrl $CdpEndpointUrl");
             prerequisites.Add("set $CdpEndpointUrl to the address of your running browser");
@@ -136,6 +142,10 @@ public static partial class HtmlDomExtraction {
                 : "Secure command template: " + string.Join("; ", prerequisites) + "."
         };
     }
+
+    private static bool HasSensitiveValue(Uri uri) =>
+        uri.IsAbsoluteUri && (uri.UserInfo.Length > 0
+            || !HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(uri.AbsoluteUri).Equals(uri.AbsoluteUri, StringComparison.Ordinal));
 
     private static bool IsUsefulSuggestedField(HtmlDomSelectorFieldCandidate field) {
         if (ContainsSemanticToken(field.Name, "Fraction", "Separator", "Currency", "Whole")) {

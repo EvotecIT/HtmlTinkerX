@@ -373,7 +373,8 @@ Select-HtmlData -Url 'https://example.com/products' -Recipe .\products.json
 ```
 
 You can write such rules yourself. `+` steps from the item to its next sibling, and the rest selects inside it.
-A missing sibling gives an empty value, never one from the next record:
+A missing sibling gives an empty value. When the item and its sibling share a tag, name the sibling's class or
+exclude the item, as in `+ tr:not(.story) .score`, so that a missing row does not read the next record:
 
 ```powershell
 Select-HtmlData -Content $html -ItemSelector 'dt' -Property @{
