@@ -67,5 +67,5 @@ public sealed class HtmlPublicationDates {
 
     private static string? String(JsonElement item, string name) => item.TryGetProperty(name,out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static DateTimeOffset? ParseDate(string? value) => DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var date) ? date : null;
+    private static DateTimeOffset? ParseDate(string? value) => DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var date) || HtmlDateParser.TryParse(value,out date) ? date : null;
 }

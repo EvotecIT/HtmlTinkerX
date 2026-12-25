@@ -108,4 +108,31 @@ public class HtmlParserFragmentTextTests {
         Assert.Equal("First line Second line Third Fourth", HtmlParserToText.ConvertFragmentToText(html, preserveLineBreaks: false));
         Assert.Throws<ArgumentNullException>(() => HtmlParserToText.ConvertFragmentToText(null!, preserveLineBreaks: true));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ParsedElementsGiveTheSameTextAsTheirMarkupAndStayUnchanged(bool preserveLineBreaks) {
+        const string html = "<main><h2>Title</h2><p>One<br>two <b>th</b>ree</p><script>x()</script><ul><li>a</li><li>b</li></ul><pre>c\n  d</pre></main><p>After</p>";
+        using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp(html);
+        AngleSharp.Dom.IElement main = document.QuerySelector("main")!;
+        string before = document.DocumentElement.OuterHtml;
+
+        Assert.Equal(HtmlParserToText.ConvertFragmentToText(main.InnerHtml, preserveLineBreaks), HtmlParserToText.GetText(main, preserveLineBreaks));
+        Assert.Equal(HtmlParserToText.ConvertFragmentToText(html, preserveLineBreaks), HtmlParserToText.GetText(document, preserveLineBreaks));
+        Assert.Equal("c\n  d", HtmlParserToText.GetText(document.QuerySelector("pre")!, preserveLineBreaks: true));
+        Assert.Equal(preserveLineBreaks ? "c\n  d" : "c d", HtmlParserToText.GetText(document.QuerySelector("pre")!.FirstChild!, preserveLineBreaks));
+        Assert.Equal(before, document.DocumentElement.OuterHtml);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task TextOfATreeBuiltInCodeDoesNotDependOnItsDepth() {
+        using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp("<p>end</p>");
+        AngleSharp.Dom.IElement root = document.CreateElement("div");
+        AngleSharp.Dom.INode leaf = root;
+        for (int i = 0; i < 20000; i++) leaf = leaf.AppendChild(document.CreateElement("div"));
+        leaf.AppendChild(document.CreateTextNode("deep"));
+
+        Assert.Equal("deep", await System.Threading.Tasks.Task.Run(() => HtmlParserToText.GetText(root)));
+    }
 }

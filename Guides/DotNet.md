@@ -429,6 +429,12 @@ as the newline after `</p>` or `<br>`, does not add blank lines. Preformatted te
 styles, templates, noscript and embedded content are dropped, and the text that follows them is kept. Entities are
 decoded; the result is plain text, so encode it before writing it into HTML. Lines end with `\n`.
 
+When the page is already parsed, `HtmlParserToText.GetText(element)` returns the same text for one element without
+writing it back to HTML and parsing it again.
+
+`HtmlUtilities.ReadResponseBytesAsync(response, maximumBytes)` reads a JSON, archive or other body up to a limit and
+throws `InvalidDataException` for a larger one, also when the server sends no length.
+
 #### HtmlDiscoveryParser
 ```csharp
 IReadOnlyList<HtmlSitemapEntry> entries = HtmlDiscoveryParser.ParseSitemapEntries(sitemapXml, new Uri("https://example.org/"));
@@ -440,6 +446,11 @@ so `ParseSitemapEntries` and `ParseSitemapUrls` throw `XmlException` for a docum
 malformed XML, and the crawler skips such a sitemap. RSS and Atom parsing skips a DOCTYPE instead of refusing the feed,
 because older RSS 0.91 feeds carry one. The DTD's entity declarations are not read, so a feed that uses an entity it
 defines only there fails as malformed XML.
+
+Both read documents with common mistakes: a byte order mark or blank lines before the document, text after it, a lone `&`, HTML entities such as
+`&nbsp;`, characters XML does not allow, undeclared prefixes such as `media:`, and unescaped HTML in a feed's text
+elements. Plain text sitemaps with one URL per line work too. A document that is cut off still throws, so missing
+entries are not mistaken for removed ones.
 
 #### PreMailerClient
 ```csharp

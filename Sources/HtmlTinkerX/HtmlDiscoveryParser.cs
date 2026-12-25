@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -28,16 +29,22 @@ public static class HtmlDiscoveryParser {
     }
 
     internal static IReadOnlyList<HtmlDiscoveredLink> ParseLinksDocument(IDocument document, Uri? baseUri = null, int maxContextLength = 300) {
+        IElement? contextSource = null;
+        string contextText = string.Empty;
         return document.QuerySelectorAll("a[href]")
             .Select(anchor => {
                 string href = anchor.GetAttribute("href") ?? string.Empty;
                 string resolved = ResolveUrl(href, baseUri);
                 string text = NormalizeWhitespace(anchor.TextContent);
                 string title = NormalizeWhitespace(anchor.GetAttribute("title") ?? string.Empty);
-                string context = ExtractCleanContext(anchor, text);
-                if (context.Length > maxContextLength) {
-                    context = context.Substring(0, maxContextLength);
+                // Links next to each other share their context, so a long list of them is read once.
+                IElement source = anchor.ParentElement ?? anchor;
+                if (!ReferenceEquals(source, contextSource)) {
+                    contextSource = source;
+                    contextText = ReadContext(source, maxContextLength);
                 }
+
+                string context = contextText.Length > 0 ? contextText : Truncate(text, maxContextLength);
 
                 bool isExternal = baseUri != null
                     && Uri.TryCreate(resolved, UriKind.Absolute, out Uri? resolvedUri)
@@ -59,9 +66,9 @@ public static class HtmlDiscoveryParser {
     /// <summary>
     /// Extracts URLs from a sitemap urlset or sitemap index document.
     /// </summary>
-    /// <remarks>A document with a DOCTYPE is rejected; see <see cref="ParseSitemapEntries"/>.</remarks>
+    /// <remarks>Common mistakes are repaired and a document with a DOCTYPE is rejected; see <see cref="ParseSitemapEntries"/>.</remarks>
     /// <exception cref="ArgumentNullException">The XML is null.</exception>
-    /// <exception cref="System.Xml.XmlException">The XML is malformed or contains a DOCTYPE.</exception>
+    /// <exception cref="System.Xml.XmlException">The XML is cut off, malformed beyond the repairs above, or contains a DOCTYPE.</exception>
     public static IReadOnlyList<string> ParseSitemapUrls(string xml, Uri? baseUri = null) {
         return ParseSitemapEntries(xml, baseUri)
             .Select(static entry => entry.Url)
@@ -76,16 +83,27 @@ public static class HtmlDiscoveryParser {
     /// </summary>
     /// <remarks>
     /// Sitemaps never need a document type declaration, so a document with a DOCTYPE is rejected like malformed XML.
+    /// Lone ampersands, HTML entities, invalid characters, undeclared prefixes, blank lines before the document and text after it are repaired.
+    /// A plain text sitemap with one URL per line is read as well.
     /// A well-formed document whose root is not <c>urlset</c> or <c>sitemapindex</c> returns no entries.
     /// </remarks>
     /// <exception cref="ArgumentNullException">The XML is null.</exception>
-    /// <exception cref="System.Xml.XmlException">The XML is malformed or contains a DOCTYPE.</exception>
+    /// <exception cref="System.Xml.XmlException">The XML is cut off, malformed beyond the repairs above, or contains a DOCTYPE.</exception>
     public static IReadOnlyList<HtmlSitemapEntry> ParseSitemapEntries(string xml, Uri? baseUri = null) {
         if (xml == null) {
             throw new ArgumentNullException(nameof(xml));
         }
 
-        XDocument document = HtmlXmlLoader.Load(xml, DtdProcessing.Prohibit, LoadOptions.PreserveWhitespace);
+        string text = xml.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+        if (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) {
+            return text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(static line => line.Trim())
+                .Where(static line => Uri.TryCreate(line, UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                .Select(line => new HtmlSitemapEntry { Url = ResolveUrl(line, baseUri) })
+                .ToArray();
+        }
+
+        XDocument document = HtmlXmlRepair.Load(xml, DtdProcessing.Prohibit);
         XElement? root = document.Root;
         if (root == null || (root.Name.LocalName != "urlset" && root.Name.LocalName != "sitemapindex")) {
             return Array.Empty<HtmlSitemapEntry>();
@@ -115,15 +133,17 @@ public static class HtmlDiscoveryParser {
     /// <remarks>
     /// A DOCTYPE is skipped rather than rejected, because RSS 0.91 feeds commonly declare one. Its entity
     /// declarations are not read, so a feed that uses an entity defined only in its DTD is rejected as malformed XML.
+    /// Lone ampersands, HTML entities, invalid characters, undeclared prefixes, unescaped HTML in text elements, blank
+    /// lines before the document and text after it are repaired. A feed that is cut off is rejected, so missing items are never taken for removed ones.
     /// </remarks>
     /// <exception cref="ArgumentNullException">The XML is null.</exception>
-    /// <exception cref="System.Xml.XmlException">The XML is malformed or uses an entity it does not define.</exception>
+    /// <exception cref="System.Xml.XmlException">The XML is cut off, malformed beyond the repairs above, or uses an entity it does not define.</exception>
     public static HtmlSyndicationFeed ParseSyndicationFeed(string xml, Uri? baseUri = null, string? sourceFeedUrl = null) {
         if (xml == null) {
             throw new ArgumentNullException(nameof(xml));
         }
 
-        XDocument document = HtmlXmlLoader.Load(xml, DtdProcessing.Ignore, LoadOptions.PreserveWhitespace);
+        XDocument document = HtmlXmlRepair.Load(xml, DtdProcessing.Ignore);
         XElement? root = document.Root;
         if (root == null) {
             return new HtmlSyndicationFeed { SourceFeedUrl = sourceFeedUrl };
@@ -132,7 +152,7 @@ public static class HtmlDiscoveryParser {
         if (string.Equals(root.Name.LocalName, "feed", StringComparison.OrdinalIgnoreCase)) {
             return new HtmlSyndicationFeed {
                 Title = ElementValue(root, "title"),
-                Url = ResolveUrl(GetAtomLink(root), baseUri),
+                Url = GetAtomLink(root, baseUri),
                 // Atom 0.3 feeds use modified.
                 Updated = TryParseDate(FirstNonEmpty(ElementValue(root, "updated"), ElementValue(root, "modified"))),
                 SourceFeedUrl = sourceFeedUrl,
@@ -157,12 +177,14 @@ public static class HtmlDiscoveryParser {
         foreach (XElement item in document.Descendants().Where(static element => string.Equals(element.Name.LocalName, "item", StringComparison.OrdinalIgnoreCase))) {
             string title = ElementValue(item, "title");
             string link = ResolveUrl(ElementValue(item, "link"), baseUri);
-            if (string.IsNullOrWhiteSpace(link)) {
-                link = ResolveUrl(ElementValue(item, "guid"), baseUri);
-            }
-
             XElement? guid = FirstChild(item, "guid");
             string? id = EmptyToNull(guid?.Value);
+            // RSS 2.0: a guid is a permalink unless isPermaLink="false".
+            bool idIsPermaLink = id != null && !string.Equals(guid!.Attribute("isPermaLink")?.Value?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(link) && idIsPermaLink) {
+                link = ResolveUrl(id!, baseUri);
+            }
+
             items.Add(new HtmlSyndicationItem {
                 Title = title,
                 Url = link,
@@ -173,8 +195,7 @@ public static class HtmlDiscoveryParser {
                 Updated = TryParseDate(FirstNonEmpty(ElementValue(item, "updated"), ElementValue(item, DublinCoreTerms, "modified"))),
                 SourceFeedUrl = sourceFeedUrl,
                 Id = id,
-                // RSS 2.0: a guid is a permalink unless isPermaLink="false".
-                IdIsPermaLink = id != null && !string.Equals(guid!.Attribute("isPermaLink")?.Value?.Trim(), "false", StringComparison.OrdinalIgnoreCase),
+                IdIsPermaLink = idIsPermaLink,
                 Categories = ParseCategories(item),
                 Content = EmptyToNull(ElementValue(item, ContentModule, "encoded"))
             });
@@ -186,7 +207,7 @@ public static class HtmlDiscoveryParser {
     private static IReadOnlyList<HtmlSyndicationItem> ParseAtomItems(XElement root, Uri? baseUri, string? sourceFeedUrl) {
         List<HtmlSyndicationItem> items = new();
         foreach (XElement entry in root.Elements().Where(static element => string.Equals(element.Name.LocalName, "entry", StringComparison.OrdinalIgnoreCase))) {
-            string link = ResolveUrl(GetAtomLink(entry), baseUri);
+            string link = GetAtomLink(entry, baseUri);
             items.Add(new HtmlSyndicationItem {
                 Title = ElementValue(entry, "title"),
                 Url = link,
@@ -234,7 +255,7 @@ public static class HtmlDiscoveryParser {
         return EmptyToNull(content.Value);
     }
 
-    private static string GetAtomLink(XElement entry) {
+    private static string GetAtomLink(XElement entry, Uri? baseUri) {
         XElement? alternate = entry.Elements()
             .Where(static element => string.Equals(element.Name.LocalName, "link", StringComparison.OrdinalIgnoreCase))
             .FirstOrDefault(static element => {
@@ -242,7 +263,15 @@ public static class HtmlDiscoveryParser {
                 return rel == null || string.Equals(rel.Value, "alternate", StringComparison.OrdinalIgnoreCase);
             });
 
-        return alternate?.Attribute("href")?.Value ?? string.Empty;
+        if (alternate == null) return string.Empty;
+        // Each xml:base is relative to the one around it.
+        foreach (string declared in alternate.AncestorsAndSelf().Reverse().Select(static element => element.Attribute(XNamespace.Xml + "base")?.Value.Trim() ?? string.Empty)) {
+            if (declared.Length > 0 && (baseUri == null ? Uri.TryCreate(declared, UriKind.Absolute, out Uri? resolved) : Uri.TryCreate(baseUri, declared, out resolved))) {
+                baseUri = resolved;
+            }
+        }
+
+        return ResolveUrl(alternate.Attribute("href")?.Value ?? string.Empty, baseUri);
     }
 
     private static readonly XNamespace DublinCore = "http://purl.org/dc/elements/1.1/";
@@ -314,16 +343,29 @@ public static class HtmlDiscoveryParser {
         return null;
     }
 
-    private static string ExtractCleanContext(IElement anchor, string fallbackText) {
-        IElement? source = anchor.ParentElement ?? anchor;
-        IElement clone = (IElement)source.Clone(deep: true);
-        foreach (IElement noise in clone.QuerySelectorAll("script,style,noscript,template,svg").ToArray()) {
-            noise.Remove();
-        }
+    // Reads the visible text in order and stops once there is enough of it.
+    private static string ReadContext(IElement source, int maximumLength) {
+        StringBuilder text = new();
+        Append(source);
+        return Truncate(text.ToString().TrimEnd(), maximumLength);
 
-        string context = NormalizeWhitespace(clone.TextContent);
-        return string.IsNullOrWhiteSpace(context) ? fallbackText : context;
+        void Append(INode parent) {
+            foreach (INode child in parent.ChildNodes) {
+                if (text.Length > maximumLength) return;
+                if (child is IText data) {
+                    foreach (char value in data.Data) {
+                        if (!char.IsWhiteSpace(value)) text.Append(value);
+                        else if (text.Length > 0 && text[text.Length - 1] != ' ') text.Append(' ');
+                    }
+                } else if (child is IElement element && element.LocalName is not ("script" or "style" or "noscript" or "template" or "svg")) {
+                    Append(element);
+                }
+            }
+        }
     }
+
+    private static string Truncate(string text, int maximumLength) =>
+        text.Length > maximumLength ? text.Substring(0, maximumLength) : text;
 
     private static string NormalizeWhitespace(string value) =>
         string.IsNullOrWhiteSpace(value) ? string.Empty : Regex.Replace(value, "\\s+", " ").Trim();

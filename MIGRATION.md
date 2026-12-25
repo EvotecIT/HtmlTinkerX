@@ -11,6 +11,10 @@ HtmlTinkerX now uses OfficeIMO 4. Projects that also reference OfficeIMO package
 - Suggested fields from `Find-HtmlSelector` return repeated siblings, such as tags, as one list. Names such as `Link2` and `Link3` become a single `Link` field with `All = $true` when the number of siblings clearly varies. Table cells, and siblings where only the last one is sometimes missing, stay separate fields.
 - `Select-HtmlData -Property` and `Export-HtmlExtractionRecipe -Property` stop on a setting they do not know. `Type = [decimal]` used to be ignored and returned text; use `DataType`.
 - Regenerate suggested commands that you saved earlier if they contain text from a page. Typographic quotes in that text are now escaped, so they can no longer end a string.
+- `HtmlParserToText.ConvertToText` and `Convert-HtmlToText` put a space where a `<br>` separates two words. `a<br>b` used to become `ab`.
+- Pages labelled `ISO-8859-1` or `US-ASCII` are read as Windows-1252, as browsers do, so typographic quotes and the euro sign are readable.
+- `ParseSyndicationItems` leaves `Url` empty when an RSS item has no link and its `guid` has `isPermaLink="false"`. Use `Id` to identify such an item.
+- `FormatHtml` and `OptimizeHtml` return markup with more than 256 nested elements unchanged and log a warning. Such markup used to end the process.
 
 # Migrating to HtmlTinkerX 3.0
 

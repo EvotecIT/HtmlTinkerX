@@ -42,4 +42,48 @@ public class HtmlParserTextTests {
         Assert.Equal(expected, HtmlParserToText.ConvertToText(html).Trim());
         Assert.Equal(expected, HtmlParserToText.ConvertToText(html, preserveStructure: true).Trim());
     }
+
+    [Theory]
+    [InlineData("a<br>b", "a b")]
+    [InlineData("<html><body><a>x</a><br/><a>y</a></body></html>", "x y")]
+    [InlineData("a\0b<p>c</p>", "abc")]
+    public void LineBreaksSeparateWordsAndNullCharactersDoNotEndTheText(string html, string expected) {
+        Assert.Equal(expected, HtmlParserToText.ConvertToText(html).Trim());
+    }
+
+    [Theory]
+    [InlineData("div")]
+    [InlineData("custom-element")]
+    [InlineData("p><span")]
+    [InlineData("div></b")]
+    [InlineData("thead")]
+    public async System.Threading.Tasks.Task DeeplyNestedMarkupDoesNotOverflowTheStack(string tag) {
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<" + tag + ">", 20000)) + "deep";
+
+        // Thread-pool threads have the smallest stack. An overflow would end the test process.
+        await System.Threading.Tasks.Task.Run(() => {
+            Assert.Equal("deep", HtmlParserToText.ConvertToText(html).Trim());
+            Assert.Equal(html, HtmlFormatter.FormatHtml(html));
+            Assert.Equal(html, HtmlOptimizer.OptimizeHtml(html, HtmlOptimizer.CreateDefaultHtmlSettings()));
+        });
+    }
+
+    [Theory]
+    [InlineData("textarea")]
+    [InlineData("title")]
+    public async System.Threading.Tasks.Task ManyTagsInsideATextElementDoNotOverflowTheStack(string tag) {
+        string html = $"<{tag}>{string.Concat(System.Linq.Enumerable.Repeat("<div>", 20000))}</{tag}><p>Kept</p>";
+
+        await System.Threading.Tasks.Task.Run(() => {
+            Assert.Contains("Kept", HtmlParserToText.ConvertToText(html));
+            Assert.Equal(html, HtmlFormatter.FormatHtml(html));
+        });
+    }
+
+    [Fact]
+    public void LongFlatMarkupIsNotTakenForDeepNesting() {
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<p>a<br><img src=\"a>b\"><!-- <div> --></p><div><span>b</div><script>'<div>'</script>", 1000));
+
+        Assert.DoesNotContain("<!--", HtmlFormatter.FormatHtml(html, removeComments: true));
+    }
 }

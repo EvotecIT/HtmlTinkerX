@@ -1,3 +1,5 @@
+using System.Text;
+using System.Linq;
 using System;
 using System.IO;
 using System.Net;
@@ -36,6 +38,52 @@ public class HtmlUtilitiesHttpTests {
                 new HtmlHttpFetchOptions { MaximumResponseBytes = 10 }));
 
         Assert.Contains("supplied 11 bytes", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("text/html; charset=iso-8859-1", new byte[] { 0x61, 0x92, 0x80 }, "a\u2019\u20ac")]
+    [InlineData("text/html; charset=iso-8859-2", new byte[] { 0xb1, 0xe6 }, "\u0105\u0107")]
+    [InlineData("text/html; charset=windows-1250", new byte[] { 0xb9, 0xe6 }, "\u0105\u0107")]
+    [InlineData("text/html; charset=no-such-charset", new byte[] { 0xc5, 0xbc }, "\u017c")]
+    public async Task ReadResponseContent_ReadsCharsetsLikeABrowser(string contentType, byte[] body, string expected) {
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+        response.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+
+        Assert.Equal(expected, await HtmlUtilities.ReadResponseContentWithProperEncodingAsync(response));
+    }
+
+    [Theory]
+    [InlineData("utf-16", new byte[] { 0xc5, 0xbc }, "\u017c")]
+    [InlineData("windows-1250", new byte[] { 0xb9 }, "\u0105")]
+    public async Task ReadResponseContent_UsesTheDeclarationInThePage(string charset, byte[] text, string expected) {
+        string declaration = $"<!--{new string('x', 3000)}--><meta charset={charset}>";
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes(declaration).Concat(text).ToArray()) };
+
+        Assert.Equal(declaration + expected, await HtmlUtilities.ReadResponseContentWithProperEncodingAsync(response));
+    }
+
+    [Fact]
+    public async Task ReadResponseContent_ReadsACharsetLabelAcrossTheSearchLimit() {
+        const string start = "<!---->\n<meta charset=\"iso-8859-1";
+        string page = "<!--" + new string('x', 65536 - start.Length) + start.Substring(4) + "5\">";
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes(page).Append((byte)0xA4).ToArray()) };
+
+        Assert.Equal(page + "\u20ac", await HtmlUtilities.ReadResponseContentWithProperEncodingAsync(response));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(200000)]
+    public async Task ReadResponseBytes_ReturnsTheCompleteBodyUpToTheLimit(int length) {
+        byte[] body = Enumerable.Range(0, length).Select(static value => (byte)value).ToArray();
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+
+        Assert.Equal(body, await HtmlUtilities.ReadResponseBytesAsync(response, Math.Max(length, 1)));
+        if (length > 1) {
+            using HttpResponseMessage larger = new(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+            await Assert.ThrowsAsync<InvalidDataException>(() => HtmlUtilities.ReadResponseBytesAsync(larger, length - 1));
+        }
     }
 
     [Fact]
