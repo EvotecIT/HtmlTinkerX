@@ -242,7 +242,7 @@ public static class HtmlCrawlProfiles {
         AppendDistinct(options.DismissTexts, profile.DismissTexts);
     }
 
-    private static void AppendDistinct(IList<string> target, IEnumerable<string> source) {
+    internal static void AppendDistinct(IList<string> target, IEnumerable<string> source) {
         HashSet<string> existing = new(target.Where(value => !string.IsNullOrWhiteSpace(value)), StringComparer.OrdinalIgnoreCase);
         foreach (string value in source.Where(value => !string.IsNullOrWhiteSpace(value))) {
             if (existing.Add(value)) {

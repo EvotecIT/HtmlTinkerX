@@ -200,15 +200,15 @@ public static partial class HtmlBrowserlessExtraction {
         sources.Add(new HtmlBrowserlessDataSource {
             Index = sources.Count,
             Kind = item.Kind,
-            Name = FirstNonEmpty(item.Name, item.Id, item.Kind),
-            Type = FirstNonEmpty(item.Type, item.Source),
-            PageUrl = FirstNonEmpty(workbench.FinalUrl, workbench.SourceUrl),
+            Name = HtmlTextUtility.FirstNonEmptyTrimmed(item.Name, item.Id, item.Kind),
+            Type = HtmlTextUtility.FirstNonEmptyTrimmed(item.Type, item.Source),
+            PageUrl = HtmlTextUtility.FirstNonEmptyTrimmed(workbench.FinalUrl, workbench.SourceUrl),
             Selector = item.Selector,
             Source = item.Source,
             RawContent = rawContent,
             CanExtractDirectly = hasRawContent,
             Evidence = new[] {
-                $"Static {item.Kind} payload found in {FirstNonEmpty(item.Selector, item.Source)}.",
+                $"Static {item.Kind} payload found in {HtmlTextUtility.FirstNonEmptyTrimmed(item.Selector, item.Source)}.",
                 "No browser runtime is required to read this payload."
             },
             Warnings = hasRawContent
@@ -222,9 +222,9 @@ public static partial class HtmlBrowserlessExtraction {
         sources.Add(new HtmlBrowserlessDataSource {
             Index = sources.Count,
             Kind = "ApiEndpoint",
-            Name = FirstNonEmpty(endpoint.Name, endpoint.ResolvedUrl, endpoint.Url),
+            Name = HtmlTextUtility.FirstNonEmptyTrimmed(endpoint.Name, endpoint.ResolvedUrl, endpoint.Url),
             Type = endpoint.Kind,
-            PageUrl = FirstNonEmpty(workbench.FinalUrl, workbench.SourceUrl),
+            PageUrl = HtmlTextUtility.FirstNonEmptyTrimmed(workbench.FinalUrl, workbench.SourceUrl),
             Url = endpoint.Url,
             ResolvedUrl = endpoint.ResolvedUrl,
             Method = endpoint.Method,
@@ -251,7 +251,7 @@ public static partial class HtmlBrowserlessExtraction {
 
     private static IReadOnlyList<string> BuildEndpointEvidence(HtmlApiEndpointRecord endpoint, bool canFetch) {
         List<string> evidence = new() {
-            $"Endpoint discovered from {FirstNonEmpty(endpoint.Source, endpoint.Kind)}.",
+            $"Endpoint discovered from {HtmlTextUtility.FirstNonEmptyTrimmed(endpoint.Source, endpoint.Kind)}.",
             $"Risk classification: {endpoint.RiskLevel}."
         };
         evidence.Add(canFetch
@@ -267,7 +267,7 @@ public static partial class HtmlBrowserlessExtraction {
 
         List<string> warnings = new();
         if (!endpoint.Method.Equals("GET", StringComparison.OrdinalIgnoreCase)) {
-            warnings.Add($"Endpoint method is {FirstNonEmpty(endpoint.Method, "UNKNOWN")}; direct extraction only auto-allows low-risk GET candidates.");
+            warnings.Add($"Endpoint method is {HtmlTextUtility.FirstNonEmptyTrimmed(endpoint.Method, "UNKNOWN")}; direct extraction only auto-allows low-risk GET candidates.");
         }
 
         if (endpoint.IsExternal) {
@@ -497,7 +497,7 @@ public static partial class HtmlBrowserlessExtraction {
                     Index = index,
                     Kind = item.Kind,
                     Name = item.Name,
-                    Type = FirstNonEmpty(item.Type, item.Source),
+                    Type = HtmlTextUtility.FirstNonEmptyTrimmed(item.Type, item.Source),
                     Path = item.Selector,
                     Value = item.Value,
                     RawValue = item.RawValue
@@ -603,7 +603,7 @@ public static partial class HtmlBrowserlessExtraction {
         || element.ValueKind == JsonValueKind.False;
 
     private static void AddJsonItem(string kind, JsonElement element, string path, List<HtmlBrowserlessExtractionItem> items) {
-        object? value = ConvertJsonElement(element);
+        object? value = HtmlModernParserUtilities.ConvertJsonElement(element);
         items.Add(new HtmlBrowserlessExtractionItem {
             Index = items.Count,
             Kind = kind,
@@ -643,35 +643,6 @@ public static partial class HtmlBrowserlessExtraction {
         }
 
         return "Object";
-    }
-
-    private static object? ConvertJsonElement(JsonElement element) {
-        switch (element.ValueKind) {
-            case JsonValueKind.Object:
-                Dictionary<string, object?> properties = new(StringComparer.Ordinal);
-                foreach (JsonProperty property in element.EnumerateObject()) {
-                    properties[property.Name] = ConvertJsonElement(property.Value);
-                }
-                return properties;
-            case JsonValueKind.Array:
-                return element.EnumerateArray().Select(ConvertJsonElement).ToList();
-            case JsonValueKind.String:
-                return element.GetString();
-            case JsonValueKind.Number:
-                if (element.TryGetInt64(out long integer)) {
-                    return integer;
-                }
-
-                return element.TryGetDecimal(out decimal number) ? number : element.GetDouble();
-            case JsonValueKind.True:
-                return true;
-            case JsonValueKind.False:
-                return false;
-            case JsonValueKind.Null:
-            case JsonValueKind.Undefined:
-            default:
-                return null;
-        }
     }
 
     private static HtmlBrowserlessDataSource CreateSourceFromRecipe(HtmlBrowserlessExtractionRecipe recipe) {
@@ -720,9 +691,6 @@ public static partial class HtmlBrowserlessExtraction {
 
     private static IReadOnlyList<string> Combine(IReadOnlyList<string> source, string value) =>
         source.Concat(new[] { value }).ToArray();
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 
     private enum EndpointOriginState {
         SameOrigin,

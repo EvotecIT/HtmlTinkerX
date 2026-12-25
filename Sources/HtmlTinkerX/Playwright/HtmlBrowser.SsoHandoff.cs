@@ -397,7 +397,7 @@ public static partial class HtmlBrowser {
     }
 
     private static HtmlBrowserSsoHandoffKind ClassifySsoHandoff(IReadOnlyCollection<HtmlBrowserSsoField> fields) {
-        HashSet<string> names = new(fields.Select(static field => NormalizeSsoFieldName(field.Name)), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> names = new(fields.Select(static field => HtmlSsoHandoffAnalyzer.NormalizeSsoFieldName(field.Name)), StringComparer.OrdinalIgnoreCase);
         if (names.Contains("samlresponse") || names.Contains("samlrequest") || names.Contains("relaystate")) {
             return HtmlBrowserSsoHandoffKind.Saml;
         }
@@ -439,18 +439,7 @@ public static partial class HtmlBrowser {
 
         string lowered = name.ToLowerInvariant();
         return SsoHandoffFieldNames.Contains(lowered)
-            || SsoHandoffFieldNames.Contains(NormalizeSsoFieldName(name));
-    }
-
-    private static string NormalizeSsoFieldName(string name) {
-        if (string.IsNullOrWhiteSpace(name)) {
-            return string.Empty;
-        }
-
-        return new string(name
-            .Where(static c => char.IsLetterOrDigit(c))
-            .Select(static c => char.ToLowerInvariant(c))
-            .ToArray());
+            || SsoHandoffFieldNames.Contains(HtmlSsoHandoffAnalyzer.NormalizeSsoFieldName(name));
     }
 
     private const string SsoHandoffScript = @"() => {

@@ -42,7 +42,7 @@ public static partial class HtmlDomExtraction {
         foreach (KeyValuePair<string, HtmlDomFieldDefinition> property in properties) {
             ReadFieldValues(selectorContext, property.Value, property.Key, null, out _);
         }
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
         IHtmlCollection<IElement> items = document.QuerySelectorAll(itemSelector);
         List<HtmlDomExtractionRecord> records = new(items.Length);
         List<HtmlDomFieldDiagnostic> fields = new();

@@ -70,7 +70,7 @@ public static partial class HtmlBrowser {
         }
 
         HtmlBrowserNetworkDataSourceOptions effectiveOptions = options ?? new HtmlBrowserNetworkDataSourceOptions();
-        string effectivePageUrl = FirstNonEmpty(effectiveOptions.PageUrl, pageUrl);
+        string effectivePageUrl = HtmlTextUtility.FirstNonEmptyTrimmed(effectiveOptions.PageUrl, pageUrl);
         HashSet<HtmlNetworkResourceType> resourceTypes = effectiveOptions.ResourceTypes.Count == 0
             ? new HashSet<HtmlNetworkResourceType> { HtmlNetworkResourceType.XHR, HtmlNetworkResourceType.Fetch }
             : new HashSet<HtmlNetworkResourceType>(effectiveOptions.ResourceTypes);
@@ -448,7 +448,4 @@ public static partial class HtmlBrowser {
 
     private static string FormatMethod(HtmlHttpMethod method) =>
         method.ToString().ToUpperInvariant();
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 }

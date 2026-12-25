@@ -306,7 +306,7 @@ public static partial class HtmlCrawler {
     }
 
     private static string NormalizeStrictOpenApiParameterLocation(string? location) {
-        string normalized = NormalizeWhitespace(location)?.ToLowerInvariant() ?? string.Empty;
+        string normalized = HtmlTextUtility.NormalizeWhitespace(location)?.ToLowerInvariant() ?? string.Empty;
         return normalized is "path" or "query" or "header" or "cookie" ? normalized : "query";
     }
 
@@ -591,7 +591,7 @@ public static partial class HtmlCrawler {
     }
 
     private static void ApplyStrictOpenApiType(Dictionary<string, object?> schema, string? type, string? format) {
-        string normalizedType = NormalizeWhitespace(type)?.ToLowerInvariant() ?? string.Empty;
+        string normalizedType = HtmlTextUtility.NormalizeWhitespace(type)?.ToLowerInvariant() ?? string.Empty;
         switch (normalizedType) {
             case "integer":
                 schema["type"] = "integer";

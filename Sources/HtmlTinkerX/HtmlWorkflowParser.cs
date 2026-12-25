@@ -14,14 +14,14 @@ public static class HtmlWorkflowParser {
         }
 
         IDocument document = HtmlParser.ParseWithAngleSharp(html);
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
         List<HtmlScriptReference> scripts = new();
         int index = 0;
         foreach (IElement script in document.QuerySelectorAll("script")) {
             int sourceIndex = index++;
             string type = script.GetAttribute("type") ?? string.Empty;
             bool isJavaScript = HtmlJavaScriptVariableSelector.IsJavaScriptScriptType(type);
-            bool isModule = NormalizeScriptType(type).Equals("module", StringComparison.OrdinalIgnoreCase);
+            bool isModule = HtmlTextUtility.NormalizeScriptType(type).Equals("module", StringComparison.OrdinalIgnoreCase);
             string src = script.GetAttribute("src") ?? string.Empty;
             string content = script.TextContent ?? string.Empty;
 
@@ -58,7 +58,7 @@ public static class HtmlWorkflowParser {
     }
 
     internal static IReadOnlyList<HtmlAssetReference> SelectAssetsDocument(IDocument document, Uri? baseUri = null, bool includeInline = true) {
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
         List<HtmlAssetReference> assets = new();
         int index = 0;
 
@@ -79,13 +79,16 @@ public static class HtmlWorkflowParser {
         }
 
         IDocument document = HtmlParser.ParseWithAngleSharp(html);
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
         List<HtmlCompatibilityFinding> findings = new();
 
-        foreach (IGrouping<string, IElement> duplicate in document.QuerySelectorAll("[id]")
-                     .Where(static element => !string.IsNullOrWhiteSpace(element.Id))
-                     .GroupBy(static element => element.Id!, StringComparer.Ordinal)
-                     .Where(static group => group.Count() > 1)) {
+        ILookup<string, IElement> elementsById = document.QuerySelectorAll("[id]")
+            .Where(static element => !string.IsNullOrWhiteSpace(element.Id))
+            .ToLookup(static element => element.Id!, StringComparer.Ordinal);
+        ILookup<string, IElement> labelsByTarget = document.QuerySelectorAll("label[for]")
+            .ToLookup(static label => label.GetAttribute("for")!, StringComparer.Ordinal);
+
+        foreach (IGrouping<string, IElement> duplicate in elementsById.Where(static group => group.Skip(1).Any())) {
             foreach (IElement element in duplicate) {
                 AddFinding(findings, "duplicate-id", "Error", $"Duplicate id '{duplicate.Key}'.", element, "id", duplicate.Key);
             }
@@ -104,7 +107,7 @@ public static class HtmlWorkflowParser {
 
             string? target = label.GetAttribute("for");
             if (!string.IsNullOrWhiteSpace(target)) {
-                IElement? targetElement = document.GetElementById(target!);
+                IElement? targetElement = elementsById[target!].FirstOrDefault();
                 if (targetElement == null) {
                     AddFinding(findings, "label-target-missing", "Error", $"Label references missing id '{target}'.", label, "for", target);
                 } else if (!IsLabelableElement(targetElement)) {
@@ -114,7 +117,7 @@ public static class HtmlWorkflowParser {
         }
 
         foreach (IElement field in document.QuerySelectorAll("button, input, select, textarea, meter, output, progress")) {
-            if (IsLabelableFieldNeedingLabel(field) && !HasAccessibleLabel(document, field)) {
+            if (IsLabelableFieldNeedingLabel(field) && !HasAccessibleLabel(field, elementsById, labelsByTarget)) {
                 AddFinding(findings, "form-field-missing-label", "Warning", "Form field has no associated label or accessible name.", field, null, field.GetAttribute("name"));
             }
         }
@@ -274,34 +277,10 @@ public static class HtmlWorkflowParser {
         return null;
     }
 
-    private static IEnumerable<string> SplitSrcSet(string value) {
-        string srcset = value ?? string.Empty;
-        int start = 0;
-        for (int index = 0; index < srcset.Length; index++) {
-            if (srcset[index] != ',') {
-                continue;
-            }
-
-            string candidate = srcset.Substring(start, index - start).TrimStart();
-            if (candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-                && !candidate.Any(char.IsWhiteSpace)
-                && !IsSeparatorAfterDataUrl(srcset, index)) {
-                continue;
-            }
-
-            string url = GetSrcSetUrl(candidate);
-            if (url.Length > 0) {
-                yield return url;
-            }
-
-            start = index + 1;
-        }
-
-        string finalUrl = GetSrcSetUrl(srcset.Substring(start).TrimStart());
-        if (finalUrl.Length > 0) {
-            yield return finalUrl;
-        }
-    }
+    private static IEnumerable<string> SplitSrcSet(string value) =>
+        HtmlTextUtility.SplitSourceSet(value ?? string.Empty)
+            .Select(static candidate => GetSrcSetUrl(candidate.TrimStart()))
+            .Where(static url => url.Length > 0);
 
     private static string GetSrcSetUrl(string candidate) {
         string trimmed = candidate.Trim();
@@ -339,31 +318,12 @@ public static class HtmlWorkflowParser {
         return double.TryParse(value.Substring(0, value.Length - 1), System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out double number) && number > 0;
     }
 
-    private static bool IsSeparatorAfterDataUrl(string srcset, int commaIndex) {
-        return commaIndex + 1 >= srcset.Length || char.IsWhiteSpace(srcset[commaIndex + 1]);
-    }
-
     private static bool IsImagePreload(IElement link) {
         string rel = link.GetAttribute("rel") ?? string.Empty;
         string asValue = link.GetAttribute("as") ?? string.Empty;
         return asValue.Equals("image", StringComparison.OrdinalIgnoreCase)
             && rel.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Any(static token => token.Equals("preload", StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static Uri? GetEffectiveBaseUri(IDocument document, Uri? baseUri) {
-        string? baseHref = document.QuerySelector("base[href]")?.GetAttribute("href");
-        if (!string.IsNullOrWhiteSpace(baseHref) && Uri.TryCreate(baseHref, UriKind.RelativeOrAbsolute, out Uri? parsedBase)) {
-            if (parsedBase!.IsAbsoluteUri) {
-                return parsedBase;
-            }
-
-            if (baseUri != null) {
-                return new Uri(baseUri, parsedBase);
-            }
-        }
-
-        return baseUri;
     }
 
     private static string? ResolveUrl(string url, Uri? baseUri, out bool isValid) {
@@ -377,12 +337,13 @@ public static class HtmlWorkflowParser {
             return null;
         }
 
-        isValid = true;
-        if (parsed!.IsAbsoluteUri) {
-            return parsed.ToString();
+        // Pages contain links such as "//" that cannot be combined with a base URL.
+        if (!parsed!.IsAbsoluteUri && baseUri != null && !Uri.TryCreate(baseUri, parsed, out parsed)) {
+            return null;
         }
 
-        return baseUri != null ? new Uri(baseUri, parsed).ToString() : parsed.ToString();
+        isValid = true;
+        return parsed!.ToString();
     }
 
     private static bool IsLabelableFieldNeedingLabel(IElement field) {
@@ -395,18 +356,19 @@ public static class HtmlWorkflowParser {
         };
     }
 
-    private static bool HasAccessibleLabel(IDocument document, IElement field) {
+    private static bool HasAccessibleLabel(
+        IElement field, ILookup<string, IElement> elementsById, ILookup<string, IElement> labelsByTarget) {
         if (!string.IsNullOrWhiteSpace(field.GetAttribute("aria-label")) ||
             !string.IsNullOrWhiteSpace(field.GetAttribute("title")) ||
             HasAltAccessibleName(field) ||
             HasValueAccessibleName(field) ||
             HasOwnReadableText(field) ||
-            HasReadableLabelledByTarget(document, field.GetAttribute("aria-labelledby"))) {
+            HasReadableLabelledByTarget(elementsById, field.GetAttribute("aria-labelledby"))) {
             return true;
         }
 
         string? id = field.GetAttribute("id");
-        if (!string.IsNullOrWhiteSpace(id) && document.QuerySelectorAll("label[for]").Any(label => string.Equals(label.GetAttribute("for"), id, StringComparison.Ordinal) && HasReadableLabel(label))) {
+        if (!string.IsNullOrWhiteSpace(id) && labelsByTarget[id!].Any(HasReadableLabel)) {
             return true;
         }
 
@@ -456,14 +418,14 @@ public static class HtmlWorkflowParser {
                 field.QuerySelectorAll("img[alt]").Any(static image => !string.IsNullOrWhiteSpace(image.GetAttribute("alt"))));
     }
 
-    private static bool HasReadableLabelledByTarget(IDocument document, string? value) {
+    private static bool HasReadableLabelledByTarget(ILookup<string, IElement> elementsById, string? value) {
         if (string.IsNullOrWhiteSpace(value)) {
             return false;
         }
 
         string labelledBy = value!;
         foreach (string id in labelledBy.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) {
-            IElement? target = document.GetElementById(id);
+            IElement? target = elementsById[id].FirstOrDefault();
             if (target != null && HasReadableLabel(target)) {
                 return true;
             }
@@ -492,9 +454,5 @@ public static class HtmlWorkflowParser {
         string className = element.GetAttribute("class") ?? string.Empty;
         string firstClass = className.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
         return firstClass.Length > 0 ? $"{element.LocalName}.{firstClass}" : element.LocalName;
-    }
-
-    private static string NormalizeScriptType(string? type) {
-        return (type ?? string.Empty).Split(';')[0].Trim();
     }
 }

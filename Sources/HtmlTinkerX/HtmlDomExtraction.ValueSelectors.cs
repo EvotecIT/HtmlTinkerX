@@ -215,7 +215,7 @@ public static partial class HtmlDomExtraction {
 
     internal static Uri? ResolveBaseUri(IParentNode root, Uri? baseUri) {
         IDocument? document = root as IDocument ?? (root as INode)?.Owner;
-        return document == null ? baseUri : GetEffectiveBaseUri(document, baseUri);
+        return document == null ? baseUri : HtmlUriUtility.GetBaseUri(document, baseUri);
     }
 
     internal static string GetOwnText(IElement element) {
@@ -226,7 +226,7 @@ public static partial class HtmlDomExtraction {
             }
         }
 
-        return NormalizeWhitespace(text.ToString());
+        return HtmlTextUtility.NormalizeWhitespace(text.ToString());
     }
 
     private static string? ReadAttributeValue(IElement element, string attributeName, bool resolveUrl, Uri? baseUri) {
@@ -255,10 +255,10 @@ public static partial class HtmlDomExtraction {
         StringComparison comparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         switch (match) {
             case HtmlTextMatch.Exact:
-                string expected = NormalizeWhitespace(text);
+                string expected = HtmlTextUtility.NormalizeWhitespace(text);
                 return ownText => string.Equals(ownText, expected, comparison);
             case HtmlTextMatch.Contains:
-                string fragment = NormalizeWhitespace(text);
+                string fragment = HtmlTextUtility.NormalizeWhitespace(text);
                 return ownText => ownText.IndexOf(fragment, comparison) >= 0;
             case HtmlTextMatch.Regex:
                 RegexOptions options = RegexOptions.CultureInvariant | (caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase);

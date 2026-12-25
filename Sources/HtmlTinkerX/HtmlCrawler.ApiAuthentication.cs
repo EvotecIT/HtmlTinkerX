@@ -10,7 +10,7 @@ public static partial class HtmlCrawler {
             return;
         }
 
-        string normalized = NormalizeWhitespace(text);
+        string normalized = HtmlTextUtility.NormalizeWhitespace(text);
         if (string.IsNullOrWhiteSpace(normalized)) {
             return;
         }
@@ -109,7 +109,7 @@ public static partial class HtmlCrawler {
             return null;
         }
 
-        string normalized = NormalizeWhitespace(value);
+        string normalized = HtmlTextUtility.NormalizeWhitespace(value);
         if (normalized.Equals("authorization", StringComparison.OrdinalIgnoreCase)) {
             return "Authorization";
         }

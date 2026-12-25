@@ -100,7 +100,7 @@ public static class HtmlCrawlScenarios {
                     if (!options.IsScenarioOptionExplicit(nameof(HtmlCrawlOptions.ReaderMinimumScore))) {
                         options.ReaderMinimumScore = 30;
                     }
-                    AppendDistinct(options.ExcludeSelectors, new[] {
+                    HtmlCrawlProfiles.AppendDistinct(options.ExcludeSelectors, new[] {
                         ".breadcrumbs",
                         ".breadcrumb",
                         ".related-posts",
@@ -109,14 +109,5 @@ public static class HtmlCrawlScenarios {
                     break;
             }
         });
-    }
-
-    private static void AppendDistinct(IList<string> target, IEnumerable<string> source) {
-        HashSet<string> existing = new(target.Where(value => !string.IsNullOrWhiteSpace(value)), StringComparer.OrdinalIgnoreCase);
-        foreach (string value in source.Where(value => !string.IsNullOrWhiteSpace(value))) {
-            if (existing.Add(value)) {
-                target.Add(value);
-            }
-        }
     }
 }

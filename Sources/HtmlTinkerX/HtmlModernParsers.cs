@@ -367,7 +367,7 @@ public static class HtmlHeadLinkParser {
 
     internal static IReadOnlyList<HtmlHeadLink> ParseDocument(IDocument document, Uri? baseUri = null, Uri? effectiveBaseUriOverride = null) {
         IElement scope = document.Head ?? document.DocumentElement;
-        Uri? effectiveBaseUri = effectiveBaseUriOverride ?? HtmlModernParserUtilities.GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = effectiveBaseUriOverride ?? HtmlUriUtility.GetBaseUri(document, baseUri);
         List<HtmlHeadLink> links = new();
 
         foreach (IElement element in scope.QuerySelectorAll("link[href], meta[content]")) {
@@ -375,7 +375,7 @@ public static class HtmlHeadLinkParser {
             string content = element.GetAttribute("content") ?? string.Empty;
             string target = href.Length > 0 ? href : content;
             string resolved = href.Length > 0 || IsUrlValuedMeta(element)
-                ? HtmlModernParserUtilities.ResolveUrl(target, effectiveBaseUri)
+                ? HtmlUriUtility.ResolveUrl(target, effectiveBaseUri)
                 : string.Empty;
             links.Add(new HtmlHeadLink {
                 Index = links.Count,
@@ -724,7 +724,7 @@ public static class HtmlRobotsParser {
         bool groupHasDirectives = false;
         string[] lines = content.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         for (int index = 0; index < lines.Length; index++) {
-            string line = StripComment(lines[index]).Trim();
+            string line = HtmlTextUtility.StripComment(lines[index]).Trim();
             if (line.Length == 0) {
                 continue;
             }
@@ -772,11 +772,6 @@ public static class HtmlRobotsParser {
         return Parse(content, new Uri(url));
     }
 
-    private static string StripComment(string line) {
-        int index = line.IndexOf('#');
-        return index >= 0 ? line.Substring(0, index) : line;
-    }
-
     private static bool IsPathDirective(string directive) {
         return directive.Equals("Allow", StringComparison.OrdinalIgnoreCase)
             || directive.Equals("Disallow", StringComparison.OrdinalIgnoreCase);
@@ -790,7 +785,7 @@ public static class HtmlRobotsParser {
             Value = value,
             UserAgent = agent,
             Path = IsPathDirective(directive) ? value : string.Empty,
-            Url = directive.Equals("Sitemap", StringComparison.OrdinalIgnoreCase) ? HtmlModernParserUtilities.ResolveUrl(value, baseUri) : string.Empty,
+            Url = directive.Equals("Sitemap", StringComparison.OrdinalIgnoreCase) ? HtmlUriUtility.ResolveUrl(value, baseUri) : string.Empty,
             CrawlDelay = directive.Equals("Crawl-delay", StringComparison.OrdinalIgnoreCase) && decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal delay) ? delay : null,
             LineNumber = lineNumber
         };
@@ -816,39 +811,41 @@ internal static class HtmlModernParserUtilities {
         return await HtmlUtilities.GetStringWithProperEncodingAsync(http, uri.ToString(), fetchOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static string ResolveUrl(string value, Uri? baseUri) {
-        string trimmed = (value ?? string.Empty).Trim();
-        if (trimmed.Length == 0) {
-            return string.Empty;
-        }
-
-        if (baseUri != null && Uri.TryCreate(baseUri, trimmed.Replace('\\', '/'), out Uri? resolved)) {
-            return resolved.AbsoluteUri;
-        }
-
-        return Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? absolute) ? absolute.AbsoluteUri : trimmed;
-    }
-
-    internal static Uri? GetEffectiveBaseUri(IDocument document, Uri? baseUri) {
-        string href = document.QuerySelector("base[href]")?.GetAttribute("href") ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(href)) {
-            return baseUri;
-        }
-
-        if (baseUri == null && Uri.TryCreate(href.Trim(), UriKind.Absolute, out Uri? absoluteBaseUri)) {
-            return absoluteBaseUri;
-        }
-
-        string resolved = ResolveUrl(href, baseUri);
-        return Uri.TryCreate(resolved, UriKind.Absolute, out Uri? effectiveBaseUri) ? effectiveBaseUri : baseUri;
-    }
-
     internal static bool IsExternal(string value, Uri? baseUri) {
         if (baseUri == null || !Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)) {
             return false;
         }
 
         return !HtmlUriUtility.HasSameOrigin(baseUri, uri);
+    }
+
+    internal static object? ConvertJsonElement(JsonElement element) {
+        switch (element.ValueKind) {
+            case JsonValueKind.Object:
+                Dictionary<string, object?> properties = new(StringComparer.Ordinal);
+                foreach (JsonProperty property in element.EnumerateObject()) {
+                    properties[property.Name] = ConvertJsonElement(property.Value);
+                }
+                return properties;
+            case JsonValueKind.Array:
+                return element.EnumerateArray().Select(ConvertJsonElement).ToList();
+            case JsonValueKind.String:
+                return element.GetString();
+            case JsonValueKind.Number:
+                if (element.TryGetInt64(out long integer)) {
+                    return integer;
+                }
+
+                return element.TryGetDecimal(out decimal number) ? number : element.GetDouble();
+            case JsonValueKind.True:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            case JsonValueKind.Null:
+            case JsonValueKind.Undefined:
+            default:
+                return null;
+        }
     }
 
     internal static string? GetJsonString(JsonElement element, string propertyName) {

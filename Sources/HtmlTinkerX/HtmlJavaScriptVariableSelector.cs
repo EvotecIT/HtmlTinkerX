@@ -166,7 +166,7 @@ public static class HtmlJavaScriptVariableSelector {
 
     /// <summary>Returns whether a script type should be treated as JavaScript.</summary>
     public static bool IsJavaScriptScriptType(string? type) {
-        string normalized = NormalizeScriptType(type);
+        string normalized = HtmlTextUtility.NormalizeScriptType(type);
         if (normalized.Length == 0) {
             return true;
         }
@@ -185,11 +185,7 @@ public static class HtmlJavaScriptVariableSelector {
     }
 
     private static bool IsJavaScriptModuleType(string? type) {
-        return NormalizeScriptType(type).Equals("module", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string NormalizeScriptType(string? type) {
-        return (type ?? string.Empty).Split(';')[0].Trim();
+        return HtmlTextUtility.NormalizeScriptType(type).Equals("module", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AddMatches(

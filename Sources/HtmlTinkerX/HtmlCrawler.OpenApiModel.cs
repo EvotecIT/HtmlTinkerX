@@ -29,7 +29,7 @@ public static partial class HtmlCrawler {
         Dictionary<string, HtmlCrawlStructuredApiEndpoint> endpoints = new(StringComparer.OrdinalIgnoreCase);
 
         foreach (IElement heading in selectedDocument.QuerySelectorAll("h1, h2, h3, h4, h5, h6")) {
-            string text = NormalizeWhitespace(heading.TextContent);
+            string text = HtmlTextUtility.NormalizeWhitespace(heading.TextContent);
             if (!TryParseApiMethodAndPath(text, out string? method, out string? path)) {
                 continue;
             }

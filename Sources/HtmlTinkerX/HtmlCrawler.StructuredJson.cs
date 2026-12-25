@@ -290,7 +290,7 @@ public static partial class HtmlCrawler {
         bool hasSku = document.QuerySelectorAll("[itemprop='sku'], [data-sku], .sku, [class*='sku']").Length > 0;
         bool hasAvailability = document.QuerySelectorAll("[itemprop='availability'], .availability, [data-stock-status], [class*='stock']").Length > 0;
         bool hasCommerceAction = document.QuerySelectorAll("button, a")
-            .Select(element => NormalizeWhitespace(element.TextContent))
+            .Select(element => HtmlTextUtility.NormalizeWhitespace(element.TextContent))
             .Any(text =>
                 text.IndexOf("add to cart", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 text.IndexOf("buy now", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -629,15 +629,15 @@ public static partial class HtmlCrawler {
 
     private static string GetSearchText(string text, string markdown, string html) {
         if (!string.IsNullOrWhiteSpace(text)) {
-            return NormalizeWhitespace(text);
+            return HtmlTextUtility.NormalizeWhitespace(text);
         }
 
         if (!string.IsNullOrWhiteSpace(markdown)) {
-            return NormalizeWhitespace(markdown);
+            return HtmlTextUtility.NormalizeWhitespace(markdown);
         }
 
         if (!string.IsNullOrWhiteSpace(html)) {
-            return NormalizeWhitespace(HtmlParserToText.ConvertToText(html));
+            return HtmlTextUtility.NormalizeWhitespace(HtmlParserToText.ConvertToText(html));
         }
 
         return string.Empty;

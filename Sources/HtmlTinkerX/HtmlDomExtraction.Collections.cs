@@ -47,7 +47,7 @@ public static partial class HtmlDomExtraction {
             minimumRepeatCount,
             candidateLimit,
             index: index);
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
         HashSet<string> seenItemSets = new(StringComparer.Ordinal);
         HashSet<string> seenValueSets = new(StringComparer.Ordinal);
         List<HtmlPageCollection> collections = new(limit);

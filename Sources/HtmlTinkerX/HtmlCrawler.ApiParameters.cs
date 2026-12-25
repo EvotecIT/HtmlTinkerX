@@ -121,15 +121,15 @@ public static partial class HtmlCrawler {
 
         return new HtmlCrawlStructuredApiParameter {
             Name = NormalizeStructuredApiParameterName(name),
-            Type = NormalizeWhitespace(type),
-            Format = NormalizeWhitespace(format),
-            Location = NormalizeWhitespace(location),
+            Type = HtmlTextUtility.NormalizeWhitespace(type),
+            Format = HtmlTextUtility.NormalizeWhitespace(format),
+            Location = HtmlTextUtility.NormalizeWhitespace(location),
             Required = required,
             Nullable = nullable,
-            Description = NormalizeWhitespace(description),
-            DefaultValue = NormalizeWhitespace(defaultValue),
-            ExampleValue = NormalizeWhitespace(exampleValue),
-            Pattern = NormalizeWhitespace(pattern),
+            Description = HtmlTextUtility.NormalizeWhitespace(description),
+            DefaultValue = HtmlTextUtility.NormalizeWhitespace(defaultValue),
+            ExampleValue = HtmlTextUtility.NormalizeWhitespace(exampleValue),
+            Pattern = HtmlTextUtility.NormalizeWhitespace(pattern),
             EnumValues = enumValues,
             SelectorHint = selectorHint
         };
@@ -140,7 +140,7 @@ public static partial class HtmlCrawler {
         IReadOnlyList<HtmlCrawlStructuredCodeSample> codeSamples,
         IEnumerable<HtmlCrawlStructuredApiParameter> parameters) {
         HtmlCrawlStructuredApiAuthentication authentication = new();
-        string sectionText = NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent);
+        string sectionText = HtmlTextUtility.NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent);
         bool apiKeyNegated = IsStructuredApiKeyNegated(sectionText);
 
         foreach (HtmlCrawlStructuredApiParameter parameter in parameters) {
@@ -389,7 +389,7 @@ public static partial class HtmlCrawler {
             return null;
         }
 
-        string normalized = NormalizeWhitespace(description);
+        string normalized = HtmlTextUtility.NormalizeWhitespace(description);
         if (Regex.IsMatch(normalized, @"\b(not null|not nullable|non-?nullable|non-null|must not be null|cannot be null)\b", RegexOptions.IgnoreCase)) {
             return false;
         }
@@ -413,7 +413,7 @@ public static partial class HtmlCrawler {
             }
         }
 
-        return NormalizeWhitespace(explicitFormat);
+        return HtmlTextUtility.NormalizeWhitespace(explicitFormat);
     }
 
     private static string? MapStructuredApiParameterFormat(string? value) {
@@ -421,7 +421,7 @@ public static partial class HtmlCrawler {
             return null;
         }
 
-        string normalized = NormalizeWhitespace(value).ToLowerInvariant();
+        string normalized = HtmlTextUtility.NormalizeWhitespace(value).ToLowerInvariant();
         if (normalized.Contains("uuid") || normalized.Contains("guid")) {
             return "uuid";
         }
@@ -464,7 +464,7 @@ public static partial class HtmlCrawler {
                 return;
             }
 
-            string normalized = NormalizeWhitespace(input);
+            string normalized = HtmlTextUtility.NormalizeWhitespace(input);
             if (string.IsNullOrWhiteSpace(normalized)) {
                 return;
             }
@@ -480,7 +480,7 @@ public static partial class HtmlCrawler {
 
             normalized = normalized.Trim('[', ']', '(', ')');
             foreach (string part in Regex.Split(normalized, @"\s*(?:,|\||/|;)\s*")) {
-                string candidate = NormalizeWhitespace(part.Trim('\"', '\'', '`'));
+                string candidate = HtmlTextUtility.NormalizeWhitespace(part.Trim('\"', '\'', '`'));
                 if (!string.IsNullOrWhiteSpace(candidate) && !candidate.Contains(' ')) {
                     AppendDistinct(values, candidate);
                 }
@@ -500,7 +500,7 @@ public static partial class HtmlCrawler {
         IReadOnlyList<HtmlCrawlStructuredCodeSample> codeSamples,
         IEnumerable<HtmlCrawlStructuredResponseExample> responseExamples) {
         HtmlCrawlStructuredApiRateLimit rateLimit = new();
-        string sectionText = NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent);
+        string sectionText = HtmlTextUtility.NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent);
 
         foreach (HtmlCrawlStructuredCodeSample sample in codeSamples) {
             AppendStructuredApiRateLimitSignals(rateLimit, sample.Heading);
@@ -755,7 +755,7 @@ public static partial class HtmlCrawler {
 
     private static IList<HtmlCrawlStructuredApiError> BuildStructuredEndpointErrorCatalog(IEnumerable<HtmlCrawlStructuredResponseExample> errorResponses) {
         return errorResponses
-            .GroupBy(response => $"{response.StatusCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}|{NormalizeWhitespace(response.StatusText) ?? string.Empty}", StringComparer.OrdinalIgnoreCase)
+            .GroupBy(response => $"{response.StatusCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}|{HtmlTextUtility.NormalizeWhitespace(response.StatusText) ?? string.Empty}", StringComparer.OrdinalIgnoreCase)
             .Select(group => {
                 List<HtmlCrawlStructuredResponseExample> groupedResponses = group.ToList();
                 HtmlCrawlStructuredResponseExample primary = groupedResponses[0];
@@ -770,7 +770,7 @@ public static partial class HtmlCrawler {
                     StatusCode = primary.StatusCode,
                     StatusText = primary.StatusText,
                     Summary = groupedResponses
-                        .Select(response => NormalizeWhitespace(response.Description) ?? NormalizeWhitespace(response.Title))
+                        .Select(response => HtmlTextUtility.NormalizeWhitespace(response.Description) ?? HtmlTextUtility.NormalizeWhitespace(response.Title))
                         .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
                         ?? primary.StatusText
                         ?? "Error response",
@@ -863,7 +863,7 @@ public static partial class HtmlCrawler {
     }
 
     private static string NormalizeStructuredApiParameterName(string? value) {
-        string normalized = NormalizeWhitespace(value) ?? string.Empty;
+        string normalized = HtmlTextUtility.NormalizeWhitespace(value) ?? string.Empty;
         if (string.IsNullOrWhiteSpace(normalized)) {
             return normalized;
         }

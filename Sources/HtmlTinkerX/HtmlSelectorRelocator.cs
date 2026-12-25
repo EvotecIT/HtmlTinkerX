@@ -51,7 +51,7 @@ public static class HtmlSelectorRelocator {
                 confidenceScore = Math.Min(score, unlike * 2 >= matches.Length
                     ? HtmlDomExtraction.MediumConfidenceScore - 1 : HtmlDomExtraction.HighConfidenceScore - 1);
             }
-            string sample = HtmlDomExtraction.NormalizeWhitespace(element.TextContent);
+            string sample = HtmlTextUtility.NormalizeWhitespace(element.TextContent);
             bySelector[candidateSelector] = new HtmlSelectorRelocationCandidate {
                 Selector = candidateSelector, Score = score, MatchCount = matches.Length, Reasons = reasons,
                 Confidence = HtmlDomExtraction.DescribeCollectionConfidence(confidenceScore),

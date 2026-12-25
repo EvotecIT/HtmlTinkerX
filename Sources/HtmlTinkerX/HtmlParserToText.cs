@@ -401,7 +401,7 @@ public static class HtmlParserToText {
 
         IReadOnlyList<IElement> candidates = BuildReadableCandidates(document, analysis).ToArray();
         if (candidates.Count == 0) {
-            string fallbackText = NormalizeWhitespace(ConvertToText(document.DocumentElement?.OuterHtml ?? html));
+            string fallbackText = HtmlTextUtility.NormalizeWhitespace(ConvertToText(document.DocumentElement?.OuterHtml ?? html));
             string? fallbackTitle = FindDocumentTitle(document);
             string? fallbackDescription = FindDocumentDescription(document);
             if (IsWeakFallbackText(fallbackText, document)) {
@@ -421,8 +421,8 @@ public static class HtmlParserToText {
 
     private static HtmlReadableTextResult BuildReadableTextResult(IElement selected, IDocument document, int candidateCount, HtmlReadableTextAnalysis analysis) {
         string selectedHtml = selected.OuterHtml;
-        string text = NormalizeWhitespace(ConvertToText(selectedHtml));
-        string domText = NormalizeWhitespace(selected.TextContent);
+        string text = HtmlTextUtility.NormalizeWhitespace(ConvertToText(selectedHtml));
+        string domText = HtmlTextUtility.NormalizeWhitespace(selected.TextContent);
         if (string.IsNullOrWhiteSpace(text) || CountWords(text) < Math.Min(8, CountWords(domText))) {
             text = domText;
         }
@@ -616,7 +616,7 @@ public static class HtmlParserToText {
 
     private static string? FindReadableTitle(IElement selected, IDocument document) {
         string? heading = selected.QuerySelector("h1, h2, h3")?.TextContent;
-        string normalizedHeading = NormalizeWhitespace(heading);
+        string normalizedHeading = HtmlTextUtility.NormalizeWhitespace(heading);
         if (!string.IsNullOrWhiteSpace(normalizedHeading)) {
             return normalizedHeading;
         }
@@ -626,7 +626,7 @@ public static class HtmlParserToText {
 
     private static string? FindDocumentTitle(IDocument document) =>
         FirstNonEmptyMetaContent(document, ("property", "og:title"), ("name", "twitter:title"), ("name", "title"))
-        ?? NullIfWhiteSpace(NormalizeWhitespace(document.Title));
+        ?? NullIfWhiteSpace(HtmlTextUtility.NormalizeWhitespace(document.Title));
 
     private static string? FindDocumentDescription(IDocument document) =>
         FirstNonEmptyMetaContent(document, ("property", "og:description"), ("name", "description"), ("name", "twitter:description"));
@@ -635,7 +635,7 @@ public static class HtmlParserToText {
         foreach ((string attribute, string value) in keys) {
             foreach (IElement meta in document.QuerySelectorAll("meta")) {
                 if (string.Equals(meta.GetAttribute(attribute), value, StringComparison.OrdinalIgnoreCase)) {
-                    string normalized = NormalizeWhitespace(meta.GetAttribute("content"));
+                    string normalized = HtmlTextUtility.NormalizeWhitespace(meta.GetAttribute("content"));
                     if (!string.IsNullOrWhiteSpace(normalized)) {
                         return normalized;
                     }
@@ -651,7 +651,7 @@ public static class HtmlParserToText {
             return true;
         }
 
-        string normalizedTitle = NormalizeWhitespace(document.Title);
+        string normalizedTitle = HtmlTextUtility.NormalizeWhitespace(document.Title);
         return CountWords(text) <= 6
             || (!string.IsNullOrWhiteSpace(normalizedTitle) && string.Equals(text, normalizedTitle, StringComparison.OrdinalIgnoreCase));
     }
@@ -679,7 +679,4 @@ public static class HtmlParserToText {
 
         return Regex.Matches(text, @"[\p{L}\p{N}][\p{L}\p{N}'’-]*", RegexOptions.CultureInvariant).Count;
     }
-
-    private static string NormalizeWhitespace(string? text) =>
-        string.IsNullOrWhiteSpace(text) ? string.Empty : Regex.Replace(text, @"\s+", " ").Trim();
 }

@@ -37,7 +37,7 @@ public static class HtmlApiEndpointInventory {
         }
 
         HtmlApiEndpointInventoryOptions effectiveOptions = options ?? new HtmlApiEndpointInventoryOptions();
-        Uri? pageUri = TryCreateUri(FirstNonEmpty(workbench.FinalUrl, workbench.SourceUrl));
+        Uri? pageUri = TryCreateUri(HtmlTextUtility.FirstNonEmpty(workbench.FinalUrl, workbench.SourceUrl));
         Uri? resolutionBaseUri = TryCreateUri(workbench.EffectiveBaseUrl) ?? pageUri;
         List<HtmlApiEndpointRecord> records = new();
         foreach (HtmlInteractionSurfaceItem item in workbench.InteractionSurface) {
@@ -82,7 +82,7 @@ public static class HtmlApiEndpointInventory {
 
         string originalUrl = hasSensitiveQuery ? HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(item.Url) : item.Url;
         string resolvedUrl = hasSensitiveQuery ? HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(resolvedUri?.AbsoluteUri ?? item.Url) : resolvedUri?.AbsoluteUri ?? item.Url;
-        string name = FirstNonEmpty(item.Name, resolvedUri?.AbsolutePath, item.Url);
+        string name = HtmlTextUtility.FirstNonEmpty(item.Name, resolvedUri?.AbsolutePath, item.Url);
         string metadata = hasSensitiveQuery ? HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(item.Metadata) : item.Metadata;
 
         return new HtmlApiEndpointRecord {
@@ -183,7 +183,7 @@ public static class HtmlApiEndpointInventory {
             return null;
         }
 
-        if (pageUri != null && !HasExplicitScheme(url)) {
+        if (pageUri != null && !HtmlUriUtility.HasExplicitScheme(url)) {
             return Uri.TryCreate(pageUri, url, out Uri? pageRelativeUri)
                 ? pageRelativeUri
                 : null;
@@ -196,23 +196,6 @@ public static class HtmlApiEndpointInventory {
         return pageUri != null && Uri.TryCreate(pageUri, url, out Uri? resolvedUri)
             ? resolvedUri
             : null;
-    }
-
-    private static bool HasExplicitScheme(string url) {
-        int colonIndex = url.IndexOf(':');
-        if (colonIndex <= 0) {
-            return false;
-        }
-
-        for (int index = 0; index < colonIndex; index++) {
-            char c = url[index];
-            bool valid = char.IsLetterOrDigit(c) || c == '+' || c == '-' || c == '.';
-            if (!valid) {
-                return false;
-            }
-        }
-
-        return char.IsLetter(url[0]);
     }
 
     private static Uri? TryCreateUri(string url) =>
@@ -229,7 +212,4 @@ public static class HtmlApiEndpointInventory {
 
     private static string GetOrigin(Uri? uri) =>
         uri == null ? string.Empty : HtmlSensitiveValueRedactor.RedactSensitiveQueryValues(uri.GetLeftPart(UriPartial.Authority));
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
 }

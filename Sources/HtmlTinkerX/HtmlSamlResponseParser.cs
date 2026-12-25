@@ -103,7 +103,7 @@ public static class HtmlSamlResponseParser {
         summary.NotOnOrAfter = ParseDate(AttributeValue(conditions, "NotOnOrAfter"));
 
         foreach (XElement attribute in assertion.Descendants().Where(element => string.Equals(element.Name.LocalName, "Attribute", StringComparison.OrdinalIgnoreCase))) {
-            string name = FirstNonEmpty(AttributeValue(attribute, "Name"), AttributeValue(attribute, "FriendlyName"));
+            string name = HtmlTextUtility.FirstNonEmptyTrimmed(AttributeValue(attribute, "Name"), AttributeValue(attribute, "FriendlyName"));
             if (!string.IsNullOrWhiteSpace(name) && !summary.AttributeNames.Contains(name, StringComparer.OrdinalIgnoreCase)) {
                 summary.AttributeNames.Add(name);
             }
@@ -243,7 +243,4 @@ public static class HtmlSamlResponseParser {
 
     private static DateTimeOffset? ParseDate(string value) =>
         DateTimeOffset.TryParse(value, out DateTimeOffset parsed) ? parsed : null;
-
-    private static string FirstNonEmpty(params string[] values) =>
-        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 }

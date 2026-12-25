@@ -90,8 +90,8 @@ public sealed partial class HtmlResourceLink {
             throw new InvalidOperationException("No Source or Content available to save.");
         }
 
-        Uri srcUri = Uri.TryCreate(Source, UriKind.Absolute, out var abs)
-            ? abs
+        Uri srcUri = HtmlUriUtility.TryCreateAbsolute(Source, out Uri? abs)
+            ? abs!
             : baseUri != null
                 ? new Uri(baseUri, Source)
                 : new Uri(Source, UriKind.RelativeOrAbsolute);

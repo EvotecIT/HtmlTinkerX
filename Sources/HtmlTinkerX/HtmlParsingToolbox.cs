@@ -44,11 +44,11 @@ public static class HtmlParsingToolbox {
     internal static IReadOnlyList<HtmlDataItem> SelectDataDocument(IDocument document, IReadOnlyCollection<string>? kinds = null, Uri? baseUri = null) {
         HashSet<string>? filter = CreateKindFilter(kinds);
         List<HtmlDataItem> items = new();
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
 
         if (Includes(filter, "JsonLd")) {
             foreach (HtmlJsonLdItem item in HtmlJsonLdParser.ParseDocument(document)) {
-                Add(items, "JsonLd", FirstNonEmpty(item.Type, item.Id, "@jsonld"), item.Type, item.Id, item.RawJson, item.RawJson, $"script:nth-of-type({item.ScriptIndex + 1})", "Script", item.ScriptIndex);
+                Add(items, "JsonLd", HtmlTextUtility.FirstNonEmptyTrimmed(item.Type, item.Id, "@jsonld"), item.Type, item.Id, item.RawJson, item.RawJson, $"script:nth-of-type({item.ScriptIndex + 1})", "Script", item.ScriptIndex);
             }
         }
 
@@ -60,19 +60,19 @@ public static class HtmlParsingToolbox {
 
         if (Includes(filter, "ScriptData")) {
             foreach (HtmlScriptDataItem item in HtmlScriptDataParser.ParseDocument(document)) {
-                Add(items, "ScriptData", FirstNonEmpty(item.Id, item.Type, "script-data"), item.Type, item.Id, item.RawJson, item.RawJson, item.Selector, item.SourceKind, item.ScriptIndex);
+                Add(items, "ScriptData", HtmlTextUtility.FirstNonEmptyTrimmed(item.Id, item.Type, "script-data"), item.Type, item.Id, item.RawJson, item.RawJson, item.Selector, item.SourceKind, item.ScriptIndex);
             }
         }
 
         if (Includes(filter, "HeadLink")) {
             foreach (HtmlHeadLink item in HtmlHeadLinkParser.ParseDocument(document, baseUri, effectiveBaseUri)) {
-                Add(items, "HeadLink", FirstNonEmpty(item.Rel, item.Name, item.Property, item.Element), item.Type, null, FirstNonEmpty(item.Url, item.Href, item.Content), FirstNonEmpty(item.Href, item.Content, item.Url), item.Selector, item.Element, item.Index);
+                Add(items, "HeadLink", HtmlTextUtility.FirstNonEmptyTrimmed(item.Rel, item.Name, item.Property, item.Element), item.Type, null, HtmlTextUtility.FirstNonEmptyTrimmed(item.Url, item.Href, item.Content), HtmlTextUtility.FirstNonEmptyTrimmed(item.Href, item.Content, item.Url), item.Selector, item.Element, item.Index);
             }
         }
 
         if (Includes(filter, "Meta")) {
             foreach (HtmlMetaTag item in HtmlParserFromMeta.ParseMetaTagsDocument(document)) {
-                string attribute = FirstNonEmpty(item.SourceAttribute, "name");
+                string attribute = HtmlTextUtility.FirstNonEmptyTrimmed(item.SourceAttribute, "name");
                 Add(items, "Meta", item.Name, null, null, item.Content, item.Content, CreateAttributeSelector("meta", attribute, item.Name), "Meta", null);
             }
         }
@@ -90,7 +90,7 @@ public static class HtmlParsingToolbox {
 
         if (Includes(filter, "Microdata")) {
             foreach (HtmlMicrodataItem item in HtmlParserFromMicrodata.ParseMicrodataDocument(document)) {
-                Add(items, "Microdata", FirstNonEmpty(item.Type, item.Id, "microdata"), item.Type, item.Id, item.Properties, SerializeValue(item.Properties), "[itemscope]", "Microdata", null);
+                Add(items, "Microdata", HtmlTextUtility.FirstNonEmptyTrimmed(item.Type, item.Id, "microdata"), item.Type, item.Id, item.Properties, SerializeValue(item.Properties), "[itemscope]", "Microdata", null);
             }
         }
 
@@ -102,21 +102,21 @@ public static class HtmlParsingToolbox {
 
         if (Includes(filter, "Form")) {
             foreach (HtmlFormResult form in HtmlParserFromForm.ParseFormsDocument(document)) {
-                string formName = FirstNonEmpty(form.Metadata.Id, $"form[{form.Metadata.FormIndex}]");
+                string formName = HtmlTextUtility.FirstNonEmptyTrimmed(form.Metadata.Id, $"form[{form.Metadata.FormIndex}]");
                 string actionTarget = ResolveFormActionValue(form.Metadata.Action, effectiveBaseUri, baseUri);
                 Add(items, "Form", formName, form.Metadata.Method.ToString().ToUpperInvariant(), form.Metadata.Id, CreateFormFieldSignatures(form.Fields), actionTarget, CreateFormSelector(form.Metadata), "Form", form.Metadata.FormIndex);
             }
         }
 
         if (Includes(filter, "Link")) {
-            foreach (HtmlDiscoveredLink link in HtmlDiscoveryParser.ParseLinksDocument(document, effectiveBaseUri)) {
-                Add(items, "Link", FirstNonEmpty(link.Text, link.Title, link.Url), null, null, link.Url, link.Href, "a[href]", "Anchor", null);
+            foreach (HtmlDiscoveredLink link in HtmlDiscoveryParser.ParseLinksDocument(document, baseUri)) {
+                Add(items, "Link", HtmlTextUtility.FirstNonEmptyTrimmed(link.Text, link.Title, link.Url), null, null, link.Url, link.Href, "a[href]", "Anchor", null);
             }
         }
 
         if (Includes(filter, "Asset")) {
             foreach (HtmlAssetReference asset in HtmlWorkflowParser.SelectAssetsDocument(document, baseUri)) {
-                Add(items, "Asset", asset.Kind, asset.Type, null, FirstNonEmpty(asset.ResolvedUrl, asset.Url, asset.Content), FirstNonEmpty(asset.Url, asset.Content), asset.Element, asset.Attribute, asset.Index);
+                Add(items, "Asset", asset.Kind, asset.Type, null, HtmlTextUtility.FirstNonEmptyTrimmed(asset.ResolvedUrl, asset.Url, asset.Content), HtmlTextUtility.FirstNonEmptyTrimmed(asset.Url, asset.Content), asset.Element, asset.Attribute, asset.Index);
             }
         }
 
@@ -248,7 +248,7 @@ public static class HtmlParsingToolbox {
     public static async Task<IReadOnlyList<HtmlInteractionSurfaceItem>> FindInteractionSurfaceAsync(string html, Uri? baseUri, bool includeLinkedScripts, bool includeExternalLinkedScripts, HttpClient? client, HtmlHttpFetchOptions? fetchOptions, CancellationToken cancellationToken = default) {
         IReadOnlyList<HtmlLinkedJavaScriptEndpoint>? linkedEndpoints = null;
         if (includeLinkedScripts) {
-            Uri? effectiveBaseUri = GetEffectiveBaseUri(html, baseUri);
+            Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(HtmlParser.ParseWithAngleSharp(html), baseUri);
             if (effectiveBaseUri != null) {
                 Uri linkedScriptPageBaseUri = baseUri ?? effectiveBaseUri;
                 linkedEndpoints = await HtmlLinkedJavaScriptEndpointParser.ParseAsync(html, linkedScriptPageBaseUri, includeExternalLinkedScripts, client, effectiveBaseUri, fetchOptions, cancellationToken).ConfigureAwait(false);
@@ -264,9 +264,9 @@ public static class HtmlParsingToolbox {
         }
 
         List<HtmlInteractionSurfaceItem> items = new();
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(html, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(HtmlParser.ParseWithAngleSharp(html), baseUri);
         foreach (HtmlFormResult form in HtmlParser.ParseFormsWithAngleSharp(html)) {
-            string formName = FirstNonEmpty(form.Metadata.Id, $"form[{form.Metadata.FormIndex}]");
+            string formName = HtmlTextUtility.FirstNonEmptyTrimmed(form.Metadata.Id, $"form[{form.Metadata.FormIndex}]");
             string formUrl = ResolveFormActionValue(form.Metadata.Action, effectiveBaseUri, baseUri);
             AddSurface(items, "Form", formName, form.Metadata.Method.ToString().ToUpperInvariant(), formUrl, string.Empty, CreateFormSelector(form.Metadata), "Form", form.Metadata.FormIndex, false, string.Join(",", form.Fields.Select(static field => field.Name).Where(static name => !string.IsNullOrWhiteSpace(name))));
             foreach (HtmlFormField field in form.Fields.Where(static field => field.Type.ToString().Equals("Hidden", StringComparison.OrdinalIgnoreCase))) {
@@ -279,13 +279,13 @@ public static class HtmlParsingToolbox {
         }
 
         foreach (HtmlJavaScriptEndpoint endpoint in HtmlJavaScriptEndpointParser.ParseHtml(html)) {
-            AddSurface(items, "Endpoint", FirstNonEmpty(endpoint.OperationName, endpoint.Client, endpoint.Url), endpoint.Method, endpoint.Url, string.Empty, FirstNonEmpty(endpoint.Selector, "script"), "InlineScript", endpoint.ScriptIndex ?? endpoint.Index, false, endpoint.Client);
+            AddSurface(items, "Endpoint", HtmlTextUtility.FirstNonEmptyTrimmed(endpoint.OperationName, endpoint.Client, endpoint.Url), endpoint.Method, endpoint.Url, string.Empty, HtmlTextUtility.FirstNonEmptyTrimmed(endpoint.Selector, "script"), "InlineScript", endpoint.ScriptIndex ?? endpoint.Index, false, endpoint.Client);
         }
 
         if (linkedEndpoints != null) {
             foreach (HtmlLinkedJavaScriptEndpoint endpoint in linkedEndpoints) {
-                string metadata = FirstNonEmpty(endpoint.Error, endpoint.OperationName, endpoint.Client, endpoint.ScriptUrl);
-                AddSurface(items, "LinkedEndpoint", FirstNonEmpty(endpoint.OperationName, endpoint.Client, endpoint.Url, endpoint.ScriptUrl), endpoint.Method, endpoint.Url, string.Empty, endpoint.Selector, "LinkedScript", endpoint.ScriptIndex, endpoint.IsExternal, metadata);
+                string metadata = HtmlTextUtility.FirstNonEmptyTrimmed(endpoint.Error, endpoint.OperationName, endpoint.Client, endpoint.ScriptUrl);
+                AddSurface(items, "LinkedEndpoint", HtmlTextUtility.FirstNonEmptyTrimmed(endpoint.OperationName, endpoint.Client, endpoint.Url, endpoint.ScriptUrl), endpoint.Method, endpoint.Url, string.Empty, endpoint.Selector, "LinkedScript", endpoint.ScriptIndex, endpoint.IsExternal, metadata);
             }
         }
 
@@ -334,7 +334,7 @@ public static class HtmlParsingToolbox {
             try {
                 matches.AddRange(document.QuerySelectorAll(selector));
             } catch (Exception ex) when (ex is DomException || ex is FormatException || ex is ArgumentException) {
-                error = FirstNonEmpty(error, ex.Message);
+                error = HtmlTextUtility.FirstNonEmptyTrimmed(error, ex.Message);
             }
         }
 
@@ -466,7 +466,7 @@ public static class HtmlParsingToolbox {
         exception.GetType().Name.Equals("SyntaxErrorException", StringComparison.Ordinal);
 
     private static bool IsJavaScriptModuleType(string? type) =>
-        (type ?? string.Empty).Split(';')[0].Trim().Equals("module", StringComparison.OrdinalIgnoreCase);
+        HtmlTextUtility.NormalizeScriptType(type).Equals("module", StringComparison.OrdinalIgnoreCase);
 
     private static void AddAppStateConfigMatches(HtmlAppStateEntry state, IReadOnlyList<string>? propertyPaths, List<HtmlJavaScriptConfigItem> items) {
         if (propertyPaths == null || propertyPaths.Count == 0) {
@@ -573,7 +573,7 @@ public static class HtmlParsingToolbox {
             : $"{item.Kind}|{item.Name}|{item.Type}|{item.Id}|{item.RawValue}|{SerializeValue(item.Value)}|{item.Selector}";
 
     private static string CreateFormSignature(HtmlDataItem item, Uri? baseUri) =>
-        $"{item.Kind}|{FirstNonEmpty(item.Id, IsPositionalFormName(item.Name) ? null : item.Name)}|{item.Type}|{ResolveFormActionValue(item.RawValue, baseUri, baseUri)}|{SerializeValue(item.Value)}";
+        $"{item.Kind}|{HtmlTextUtility.FirstNonEmptyTrimmed(item.Id, IsPositionalFormName(item.Name) ? null : item.Name)}|{item.Type}|{ResolveFormActionValue(item.RawValue, baseUri, baseUri)}|{SerializeValue(item.Value)}";
 
     private static string CreateLinkSignature(HtmlDataItem item) =>
         $"{item.Kind}|{item.Name}|{item.Type}|{item.Id}|{SerializeValue(item.Value)}";
@@ -589,26 +589,12 @@ public static class HtmlParsingToolbox {
     private static bool IsPositionalFormName(string value) =>
         value.StartsWith("form[", StringComparison.OrdinalIgnoreCase) && value.EndsWith("]", StringComparison.Ordinal);
 
-    private static Uri? GetEffectiveBaseUri(string html, Uri? baseUri) {
-        return GetEffectiveBaseUri(HtmlParser.ParseWithAngleSharp(html), baseUri);
-    }
-
-    private static Uri? GetEffectiveBaseUri(IDocument document, Uri? baseUri) {
-        Uri? effectiveBaseUri = HtmlModernParserUtilities.GetEffectiveBaseUri(document, baseUri);
-        if (effectiveBaseUri != null) {
-            return effectiveBaseUri;
-        }
-
-        string? documentBase = document.QuerySelector("base[href]")?.GetAttribute("href");
-        return Uri.TryCreate(documentBase, UriKind.Absolute, out Uri? absoluteBaseUri) ? absoluteBaseUri : null;
-    }
-
     private static string ResolveUrlValue(string value, Uri? baseUri) {
         if (string.IsNullOrWhiteSpace(value) || baseUri == null) {
             return value;
         }
 
-        return HtmlModernParserUtilities.ResolveUrl(value, baseUri);
+        return HtmlUriUtility.ResolveUrl(value, baseUri);
     }
 
     private static string ResolveFormActionValue(string value, Uri? actionBaseUri, Uri? documentUri) {
@@ -711,16 +697,6 @@ public static class HtmlParsingToolbox {
         return false;
     }
 
-    private static string FirstNonEmpty(params string?[] values) {
-        foreach (string? value in values) {
-            if (!string.IsNullOrWhiteSpace(value)) {
-                return value!.Trim();
-            }
-        }
-
-        return string.Empty;
-    }
-
     private static string SerializeValue(object? value) {
         if (value == null) {
             return string.Empty;
@@ -736,37 +712,9 @@ public static class HtmlParsingToolbox {
     private static object? ParseJsonValue(string json) {
         try {
             using JsonDocument document = JsonDocument.Parse(json, HtmlModernParserUtilities.JsonOptions);
-            return ConvertJsonElement(document.RootElement);
+            return HtmlModernParserUtilities.ConvertJsonElement(document.RootElement);
         } catch (JsonException) {
             return json;
-        }
-    }
-
-    private static object? ConvertJsonElement(JsonElement element) {
-        switch (element.ValueKind) {
-            case JsonValueKind.Object:
-                Dictionary<string, object?> properties = new();
-                foreach (JsonProperty property in element.EnumerateObject()) {
-                    properties[property.Name] = ConvertJsonElement(property.Value);
-                }
-                return properties;
-            case JsonValueKind.Array:
-                return element.EnumerateArray().Select(ConvertJsonElement).ToList();
-            case JsonValueKind.String:
-                return element.GetString();
-            case JsonValueKind.Number:
-                if (element.TryGetInt64(out long integer)) {
-                    return integer;
-                }
-                return element.TryGetDecimal(out decimal number) ? number : element.GetDouble();
-            case JsonValueKind.True:
-                return true;
-            case JsonValueKind.False:
-                return false;
-            case JsonValueKind.Null:
-            case JsonValueKind.Undefined:
-            default:
-                return null;
         }
     }
 

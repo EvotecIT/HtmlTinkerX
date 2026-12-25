@@ -17,6 +17,7 @@ namespace HtmlTinkerX;
 public static class HtmlDiscoveryParser {
     /// <summary>
     /// Extracts anchor links from HTML together with link text and nearby parent context.
+    /// Relative links resolve like in a browser, including against the page's own base element.
     /// </summary>
     public static IReadOnlyList<HtmlDiscoveredLink> ParseLinks(string html, Uri? baseUri = null, int maxContextLength = 300) {
         if (html == null) {
@@ -29,14 +30,16 @@ public static class HtmlDiscoveryParser {
     }
 
     internal static IReadOnlyList<HtmlDiscoveredLink> ParseLinksDocument(IDocument document, Uri? baseUri = null, int maxContextLength = 300) {
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
+        Uri? pageUri = baseUri ?? effectiveBaseUri;
         IElement? contextSource = null;
         string contextText = string.Empty;
         return document.QuerySelectorAll("a[href]")
             .Select(anchor => {
                 string href = anchor.GetAttribute("href") ?? string.Empty;
-                string resolved = ResolveUrl(href, baseUri);
-                string text = NormalizeWhitespace(anchor.TextContent);
-                string title = NormalizeWhitespace(anchor.GetAttribute("title") ?? string.Empty);
+                string resolved = HtmlUriUtility.ResolveUrl(href, effectiveBaseUri);
+                string text = HtmlTextUtility.NormalizeWhitespace(anchor.TextContent);
+                string title = HtmlTextUtility.NormalizeWhitespace(anchor.GetAttribute("title") ?? string.Empty);
                 // Links next to each other share their context, so a long list of them is read once.
                 IElement source = anchor.ParentElement ?? anchor;
                 if (!ReferenceEquals(source, contextSource)) {
@@ -46,9 +49,9 @@ public static class HtmlDiscoveryParser {
 
                 string context = contextText.Length > 0 ? contextText : Truncate(text, maxContextLength);
 
-                bool isExternal = baseUri != null
+                bool isExternal = pageUri != null
                     && Uri.TryCreate(resolved, UriKind.Absolute, out Uri? resolvedUri)
-                    && !HtmlUriUtility.HasSameOrigin(baseUri, resolvedUri);
+                    && !HtmlUriUtility.HasSameOrigin(pageUri, resolvedUri);
 
                 return new HtmlDiscoveredLink {
                     Url = resolved,
@@ -99,7 +102,7 @@ public static class HtmlDiscoveryParser {
             return text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(static line => line.Trim())
                 .Where(static line => Uri.TryCreate(line, UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-                .Select(line => new HtmlSitemapEntry { Url = ResolveUrl(line, baseUri) })
+                .Select(line => new HtmlSitemapEntry { Url = HtmlUriUtility.ResolveUrl(line, baseUri) })
                 .ToArray();
         }
 
@@ -112,7 +115,7 @@ public static class HtmlDiscoveryParser {
         XNamespace ns = root.Name.Namespace;
         return root.Elements(ns + (isIndex ? "sitemap" : "url"))
             .Select(element => new HtmlSitemapEntry {
-                Url = ResolveUrl(element.Element(ns + "loc")?.Value ?? string.Empty, baseUri),
+                Url = HtmlUriUtility.ResolveUrl(element.Element(ns + "loc")?.Value ?? string.Empty, baseUri),
                 LastModified = TryParseDate(element.Element(ns + "lastmod")?.Value ?? string.Empty),
                 IsSitemap = isIndex
             })
@@ -154,7 +157,7 @@ public static class HtmlDiscoveryParser {
                 Title = ElementValue(root, "title"),
                 Url = GetAtomLink(root, baseUri),
                 // Atom 0.3 feeds use modified.
-                Updated = TryParseDate(FirstNonEmpty(ElementValue(root, "updated"), ElementValue(root, "modified"))),
+                Updated = TryParseDate(HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(root, "updated"), ElementValue(root, "modified"))),
                 SourceFeedUrl = sourceFeedUrl,
                 Items = ParseAtomItems(root, baseUri, sourceFeedUrl)
             };
@@ -164,8 +167,8 @@ public static class HtmlDiscoveryParser {
         return new HtmlSyndicationFeed {
             Title = channel == null ? string.Empty : ElementValue(channel, channel.Name.Namespace, "title"),
             // The channel's own link, not an atom:link rel="self" that many RSS 2.0 feeds also carry.
-            Url = channel == null ? string.Empty : ResolveUrl(ElementValue(channel, channel.Name.Namespace, "link"), baseUri),
-            Updated = channel == null ? null : TryParseDate(FirstNonEmpty(ElementValue(channel, "lastBuildDate"), ElementValue(channel, "pubDate"),
+            Url = channel == null ? string.Empty : HtmlUriUtility.ResolveUrl(ElementValue(channel, channel.Name.Namespace, "link"), baseUri),
+            Updated = channel == null ? null : TryParseDate(HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(channel, "lastBuildDate"), ElementValue(channel, "pubDate"),
                 ElementValue(channel, DublinCore, "date"))),
             SourceFeedUrl = sourceFeedUrl,
             Items = ParseRssItems(document, baseUri, sourceFeedUrl)
@@ -176,23 +179,23 @@ public static class HtmlDiscoveryParser {
         List<HtmlSyndicationItem> items = new();
         foreach (XElement item in document.Descendants().Where(static element => string.Equals(element.Name.LocalName, "item", StringComparison.OrdinalIgnoreCase))) {
             string title = ElementValue(item, "title");
-            string link = ResolveUrl(ElementValue(item, "link"), baseUri);
+            string link = HtmlUriUtility.ResolveUrl(ElementValue(item, "link"), baseUri);
             XElement? guid = FirstChild(item, "guid");
             string? id = EmptyToNull(guid?.Value);
             // RSS 2.0: a guid is a permalink unless isPermaLink="false".
             bool idIsPermaLink = id != null && !string.Equals(guid!.Attribute("isPermaLink")?.Value?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
             if (string.IsNullOrWhiteSpace(link) && idIsPermaLink) {
-                link = ResolveUrl(id!, baseUri);
+                link = HtmlUriUtility.ResolveUrl(id!, baseUri);
             }
 
             items.Add(new HtmlSyndicationItem {
                 Title = title,
                 Url = link,
-                Summary = FirstNonEmpty(ElementValue(item, "description"), ElementValue(item, "summary")),
+                Summary = HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(item, "description"), ElementValue(item, "summary")),
                 // Many feeds (WordPress, RSS 1.0/RDF, Jamf) date items only with Dublin Core: dc:date, dcterms:created, dcterms:modified.
-                Published = TryParseDate(FirstNonEmpty(ElementValue(item, "pubDate"), ElementValue(item, "published"),
+                Published = TryParseDate(HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(item, "pubDate"), ElementValue(item, "published"),
                     ElementValue(item, DublinCore, "date"), ElementValue(item, DublinCoreTerms, "created"), ElementValue(item, DublinCoreTerms, "date"))),
-                Updated = TryParseDate(FirstNonEmpty(ElementValue(item, "updated"), ElementValue(item, DublinCoreTerms, "modified"))),
+                Updated = TryParseDate(HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(item, "updated"), ElementValue(item, DublinCoreTerms, "modified"))),
                 SourceFeedUrl = sourceFeedUrl,
                 Id = id,
                 IdIsPermaLink = idIsPermaLink,
@@ -211,10 +214,10 @@ public static class HtmlDiscoveryParser {
             items.Add(new HtmlSyndicationItem {
                 Title = ElementValue(entry, "title"),
                 Url = link,
-                Summary = FirstNonEmpty(ElementValue(entry, "summary"), ElementValue(entry, "content")),
+                Summary = HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(entry, "summary"), ElementValue(entry, "content")),
                 // Atom 0.3 feeds use issued and modified.
-                Published = TryParseDate(FirstNonEmpty(ElementValue(entry, "published"), ElementValue(entry, "issued"), ElementValue(entry, DublinCore, "date"))),
-                Updated = TryParseDate(FirstNonEmpty(ElementValue(entry, "updated"), ElementValue(entry, "modified"))),
+                Published = TryParseDate(HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(entry, "published"), ElementValue(entry, "issued"), ElementValue(entry, DublinCore, "date"))),
+                Updated = TryParseDate(HtmlTextUtility.FirstNonEmptyTrimmed(ElementValue(entry, "updated"), ElementValue(entry, "modified"))),
                 SourceFeedUrl = sourceFeedUrl,
                 Id = EmptyToNull(ElementValue(entry, "id")),
                 IdIsPermaLink = false,
@@ -231,7 +234,7 @@ public static class HtmlDiscoveryParser {
         List<string> categories = new();
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         foreach (XElement category in parent.Elements().Where(static element => string.Equals(element.Name.LocalName, "category", StringComparison.OrdinalIgnoreCase))) {
-            string value = FirstNonEmpty(category.Value, category.Attribute("term")?.Value ?? string.Empty, category.Attribute("label")?.Value ?? string.Empty);
+            string value = HtmlTextUtility.FirstNonEmptyTrimmed(category.Value, category.Attribute("term")?.Value ?? string.Empty, category.Attribute("label")?.Value ?? string.Empty);
             if (value.Length > 0 && seen.Add(value)) {
                 categories.Add(value);
             }
@@ -266,12 +269,12 @@ public static class HtmlDiscoveryParser {
         if (alternate == null) return string.Empty;
         // Each xml:base is relative to the one around it.
         foreach (string declared in alternate.AncestorsAndSelf().Reverse().Select(static element => element.Attribute(XNamespace.Xml + "base")?.Value.Trim() ?? string.Empty)) {
-            if (declared.Length > 0 && (baseUri == null ? Uri.TryCreate(declared, UriKind.Absolute, out Uri? resolved) : Uri.TryCreate(baseUri, declared, out resolved))) {
+            if (declared.Length > 0 && (baseUri == null ? HtmlUriUtility.TryCreateAbsolute(declared, out Uri? resolved) : Uri.TryCreate(baseUri, declared, out resolved))) {
                 baseUri = resolved;
             }
         }
 
-        return ResolveUrl(alternate.Attribute("href")?.Value ?? string.Empty, baseUri);
+        return HtmlUriUtility.ResolveUrl(alternate.Attribute("href")?.Value ?? string.Empty, baseUri);
     }
 
     private static readonly XNamespace DublinCore = "http://purl.org/dc/elements/1.1/";
@@ -290,41 +293,6 @@ public static class HtmlDiscoveryParser {
 
     private static string? EmptyToNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value!.Trim();
-
-    private static string FirstNonEmpty(params string[] values) {
-        foreach (string value in values) {
-            if (!string.IsNullOrWhiteSpace(value)) {
-                return value.Trim();
-            }
-        }
-
-        return string.Empty;
-    }
-
-    private static string ResolveUrl(string value, Uri? baseUri) {
-        string trimmed = (value ?? string.Empty).Trim();
-        if (trimmed.Length == 0) {
-            return string.Empty;
-        }
-
-        bool isRootRelativeReference = trimmed[0] == '/' || trimmed[0] == '\\';
-        if (baseUri != null && (isRootRelativeReference || !Uri.TryCreate(trimmed, UriKind.Absolute, out _))) {
-            string normalized = trimmed.Replace('\\', '/');
-            if (Uri.TryCreate(baseUri, normalized, out Uri? resolved)) {
-                return resolved.AbsoluteUri;
-            }
-        }
-
-        if (isRootRelativeReference) {
-            return trimmed.Replace('\\', '/');
-        }
-
-        if (Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? absolute)) {
-            return absolute.AbsoluteUri;
-        }
-
-        return trimmed;
-    }
 
     private static DateTimeOffset? TryParseDate(string value) {
         if (string.IsNullOrWhiteSpace(value)) {
@@ -366,7 +334,4 @@ public static class HtmlDiscoveryParser {
 
     private static string Truncate(string text, int maximumLength) =>
         text.Length > maximumLength ? text.Substring(0, maximumLength) : text;
-
-    private static string NormalizeWhitespace(string value) =>
-        string.IsNullOrWhiteSpace(value) ? string.Empty : Regex.Replace(value, "\\s+", " ").Trim();
 }

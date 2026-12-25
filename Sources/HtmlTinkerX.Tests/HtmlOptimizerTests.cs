@@ -138,4 +138,54 @@ public class HtmlOptimizerTests {
         Assert.Contains("data:image/png;base64", result);
         Assert.DoesNotContain("image.png", result);
     }
+
+    [Theory]
+    [InlineData("function f(){", "}")]
+    [InlineData("if(a)b();else ", "")]
+    [InlineData("[", "]")]
+    [InlineData("(", ")")]
+    [InlineData("a{b:c;", "}")]
+    public void DeeplyNestedCodeDoesNotOverflowTheStackOfTheMinifier(string open, string close) {
+        string code = Repeat(open, 5000) + "1" + Repeat(close, 5000);
+        string page = $"<p>Kept</p><script>{code}</script><style>{code}</style><a onclick=\"{code}\">Link</a>";
+
+        Assert.NotNull(HtmlOptimizer.OptimizeJavaScript(code));
+        Assert.NotNull(HtmlOptimizer.OptimizeCss(code));
+        Assert.Contains("Kept", HtmlOptimizer.OptimizeHtml(page, cssDecodeEscapes: false));
+        Assert.Contains("Kept", HtmlFormatter.FormatHtml(page));
+    }
+
+    [Fact]
+    public void LongChainsOfBranchesAreStillMinified() {
+        string script = Repeat("if (value === 1) { run( 1 ); } else ", 300) + "{ stop( ); }";
+
+        string result = HtmlOptimizer.OptimizeJavaScript(script);
+
+        Assert.DoesNotContain("run( 1 )", result);
+        Assert.Contains("stop()", result);
+    }
+
+    [Fact]
+    public void AScriptWithASyntaxErrorIsReturnedUnchanged() {
+        const string script = "var first = ; function second ( ) { return 2 ; }";
+
+        Assert.Equal(script, HtmlOptimizer.OptimizeJavaScript(script));
+    }
+
+    [Fact]
+    public async Task EmbedImagesAsDataUriAsync_ResolvesRootRelativeSourcesAgainstTheBaseUrl() {
+        using var server = TestServerCompat.CreateTestServer(async ctx => {
+            // The test server also accepts file addresses, which have no host.
+            ctx.Response.StatusCode = ctx.Request.Host.HasValue ? 200 : 404;
+            ctx.Response.ContentType = "image/png";
+            await ctx.Response.Body.WriteAsync(new byte[] { 1, 2, 3 }, 0, 3);
+        }, null, null);
+        using HttpClient client = server.CreateClient();
+
+        string result = await HtmlOptimizer.EmbedImagesAsDataUriAsync("<img src='/image.png'>", server.BaseAddress + "page/", client);
+
+        Assert.Contains("data:image/png;base64,AQID", result);
+    }
+
+    private static string Repeat(string value, int count) => string.Concat(Enumerable.Repeat(value, count));
 }
