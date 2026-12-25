@@ -27,7 +27,7 @@ public static partial class HtmlCrawler {
         IReadOnlyList<HtmlCrawlStructuredResponseExample> existingResponses) {
         List<HtmlCrawlStructuredResponseExample> responses = new();
         foreach (IElement element in sectionDocument.QuerySelectorAll("p, li, td, th, dd, dt, aside, [class*='callout' i], [class*='notice' i], [class*='warning' i], [class*='alert' i]")) {
-            string text = NormalizeWhitespace(element.TextContent);
+            string text = HtmlTextUtility.NormalizeWhitespace(element.TextContent);
             if (string.IsNullOrWhiteSpace(text)) {
                 continue;
             }
@@ -68,7 +68,7 @@ public static partial class HtmlCrawler {
             return;
         }
 
-        string normalized = NormalizeWhitespace(text);
+        string normalized = HtmlTextUtility.NormalizeWhitespace(text);
         if (string.IsNullOrWhiteSpace(normalized)) {
             return;
         }
@@ -106,13 +106,13 @@ public static partial class HtmlCrawler {
 
     private static string? FindFirstStructuredSignalText(IDocument sectionDocument, params string[] tokens) {
         foreach (IElement element in sectionDocument.QuerySelectorAll("p, li, td, th, dd, dt, aside, [class*='callout' i], [class*='notice' i], [class*='warning' i], [class*='alert' i], pre, code")) {
-            string text = NormalizeWhitespace(element.TextContent);
+            string text = HtmlTextUtility.NormalizeWhitespace(element.TextContent);
             if (!string.IsNullOrWhiteSpace(text) && ContainsAnyToken(text, tokens)) {
                 return text;
             }
         }
 
-        string fallback = NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent);
+        string fallback = HtmlTextUtility.NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent);
         return ContainsAnyToken(fallback, tokens) ? fallback : null;
     }
 
@@ -619,7 +619,7 @@ public static partial class HtmlCrawler {
     }
 
     private static IEnumerable<string> BuildStructuredDocumentedResponseHeaderNames(IDocument sectionDocument) =>
-        BuildStructuredDocumentedResponseHeaderNames(NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent));
+        BuildStructuredDocumentedResponseHeaderNames(HtmlTextUtility.NormalizeWhitespace(sectionDocument.DocumentElement?.TextContent));
 
     private static IEnumerable<string> BuildStructuredDocumentedResponseHeaderNames(string? text) {
         if (string.IsNullOrWhiteSpace(text)) {
@@ -644,14 +644,14 @@ public static partial class HtmlCrawler {
         HtmlCrawlStructuredHttpHeader? existing = headers.FirstOrDefault(header => string.Equals(header.Name, name, StringComparison.OrdinalIgnoreCase));
         if (existing == null) {
             headers.Add(new HtmlCrawlStructuredHttpHeader {
-                Name = NormalizeWhitespace(name),
-                Value = string.IsNullOrWhiteSpace(value) ? null : NormalizeWhitespace(value)
+                Name = HtmlTextUtility.NormalizeWhitespace(name),
+                Value = string.IsNullOrWhiteSpace(value) ? null : HtmlTextUtility.NormalizeWhitespace(value)
             });
             return;
         }
 
         if (string.IsNullOrWhiteSpace(existing.Value) && !string.IsNullOrWhiteSpace(value)) {
-            existing.Value = NormalizeWhitespace(value);
+            existing.Value = HtmlTextUtility.NormalizeWhitespace(value);
         }
     }
 
@@ -724,8 +724,8 @@ public static partial class HtmlCrawler {
                 continue;
             }
 
-            string name = NormalizeWhitespace(line.Substring(0, separatorIndex));
-            string value = NormalizeWhitespace(line.Substring(separatorIndex + 1));
+            string name = HtmlTextUtility.NormalizeWhitespace(line.Substring(0, separatorIndex));
+            string value = HtmlTextUtility.NormalizeWhitespace(line.Substring(separatorIndex + 1));
             AppendStructuredHeader(headers, name, value);
         }
 
@@ -754,12 +754,12 @@ public static partial class HtmlCrawler {
         }
 
         foreach (Match headerMatch in Regex.Matches(code, @"(?is)(?<!\S)(?:-H|--header)\s+(?:""([^""]+)""|'([^']+)'|([^\s]+))")) {
-            string rawHeader = NormalizeWhitespace(headerMatch.Groups[1].Value);
+            string rawHeader = HtmlTextUtility.NormalizeWhitespace(headerMatch.Groups[1].Value);
             if (string.IsNullOrWhiteSpace(rawHeader)) {
-                rawHeader = NormalizeWhitespace(headerMatch.Groups[2].Value);
+                rawHeader = HtmlTextUtility.NormalizeWhitespace(headerMatch.Groups[2].Value);
             }
             if (string.IsNullOrWhiteSpace(rawHeader)) {
-                rawHeader = NormalizeWhitespace(headerMatch.Groups[3].Value);
+                rawHeader = HtmlTextUtility.NormalizeWhitespace(headerMatch.Groups[3].Value);
             }
             if (string.IsNullOrWhiteSpace(rawHeader)) {
                 continue;
@@ -777,12 +777,12 @@ public static partial class HtmlCrawler {
 
         Match bodyMatch = Regex.Match(code, @"(?is)(?<!\S)(?:--data-raw|--data-binary|--data|-d)\s+(?:""([\s\S]*?)""|'([\s\S]*?)'|([^\s]+))");
         if (bodyMatch.Success) {
-            body = NormalizeWhitespace(bodyMatch.Groups[1].Value);
+            body = HtmlTextUtility.NormalizeWhitespace(bodyMatch.Groups[1].Value);
             if (string.IsNullOrWhiteSpace(body)) {
-                body = NormalizeWhitespace(bodyMatch.Groups[2].Value);
+                body = HtmlTextUtility.NormalizeWhitespace(bodyMatch.Groups[2].Value);
             }
             if (string.IsNullOrWhiteSpace(body)) {
-                body = NormalizeWhitespace(bodyMatch.Groups[3].Value);
+                body = HtmlTextUtility.NormalizeWhitespace(bodyMatch.Groups[3].Value);
             }
         }
 
@@ -822,7 +822,7 @@ public static partial class HtmlCrawler {
         if (int.TryParse(statusLine.Groups[1].Value, out int parsedStatusCode)) {
             statusCode = parsedStatusCode;
         }
-        statusText = NormalizeWhitespace(statusLine.Groups[2].Value);
+        statusText = HtmlTextUtility.NormalizeWhitespace(statusLine.Groups[2].Value);
 
         int index = 1;
         while (index < lines.Length) {
@@ -837,8 +837,8 @@ public static partial class HtmlCrawler {
                 continue;
             }
 
-            string name = NormalizeWhitespace(line.Substring(0, separatorIndex));
-            string value = NormalizeWhitespace(line.Substring(separatorIndex + 1));
+            string name = HtmlTextUtility.NormalizeWhitespace(line.Substring(0, separatorIndex));
+            string value = HtmlTextUtility.NormalizeWhitespace(line.Substring(separatorIndex + 1));
             AppendStructuredHeader(headers, name, value);
         }
 
@@ -866,7 +866,7 @@ public static partial class HtmlCrawler {
 
         Match httpStatusMatch = Regex.Match(text, @"\b(?:HTTP/\d(?:\.\d)?\s+)?[1-5][0-9]{2}\s+([A-Za-z][A-Za-z0-9 _-]+)", RegexOptions.IgnoreCase);
         if (httpStatusMatch.Success) {
-            return NormalizeWhitespace(httpStatusMatch.Groups[1].Value);
+            return HtmlTextUtility.NormalizeWhitespace(httpStatusMatch.Groups[1].Value);
         }
 
         return null;

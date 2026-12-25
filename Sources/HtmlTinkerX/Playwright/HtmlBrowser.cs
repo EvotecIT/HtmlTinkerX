@@ -429,7 +429,7 @@ public static partial class HtmlBrowser {
             }
         });
 
-    private static void ObserveLateFault(Task task) =>
+    internal static void ObserveLateFault(Task task) =>
         _ = task.ContinueWith(
             static completed => _ = completed.Exception,
             CancellationToken.None,

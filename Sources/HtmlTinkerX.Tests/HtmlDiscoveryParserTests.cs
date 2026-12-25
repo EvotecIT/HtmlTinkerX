@@ -542,4 +542,36 @@ Affected components: API, Batch</description>
         Assert.All(HtmlDiscoveryParser.ParseLinks(html), static link => Assert.Equal("See one and two.", link.Context));
         Assert.All(HtmlDiscoveryParser.ParseLinks(html, maxContextLength: 7), static link => Assert.Equal("See one", link.Context));
     }
+
+    [Theory]
+    [InlineData("", "item", "https://example.org/a/item")]
+    [InlineData("<base href='/docs/'>", "item", "https://example.org/docs/item")]
+    [InlineData("<base href='https://cdn.example/'>", "/item", "https://cdn.example/item")]
+    [InlineData("<base href='data:text/plain,x'>", "item", "https://example.org/a/item")]
+    [InlineData("", "https:item", "https://example.org/a/item")]
+    [InlineData("", "//", "//")]
+    public void ParsersResolveRelativeUrlsLikeABrowser(string baseElement, string url, string expected) {
+        string html = $"<head>{baseElement}<link rel='canonical' href='{url}'></head><img src='{url}'><a href='{url}'>Item</a>";
+        Uri page = new("https://example.org/a/page");
+
+        Assert.Equal(expected, Assert.Single(HtmlDiscoveryParser.ParseLinks(html, page)).Url);
+        Assert.Equal(expected, Assert.Single(HtmlHeadLinkParser.Parse(html, page)).Url);
+        Assert.Equal(expected, Assert.Single(HtmlImageCandidateParser.Parse(html, page)).Url);
+    }
+
+    [Fact]
+    public void ARootRelativeUrlWithoutAPageUrlIsNotAFile() {
+        const string html = "<head><link rel='canonical' href='/item'></head><img src='/item'><a href='/item'>Item</a>";
+
+        Assert.Equal("/item", Assert.Single(HtmlDiscoveryParser.ParseLinks(html)).Url);
+        Assert.Equal("/item", Assert.Single(HtmlHeadLinkParser.Parse(html)).Url);
+        Assert.Equal("/item", Assert.Single(HtmlImageCandidateParser.Parse(html)).Url);
+    }
+
+    [Fact]
+    public void ALinkToAnotherSiteIsExternalEvenWhenTheBaseElementPointsThere() {
+        const string html = "<base href='https://cdn.example/'><a href='item'>Item</a>";
+
+        Assert.True(Assert.Single(HtmlDiscoveryParser.ParseLinks(html, new Uri("https://example.org/"))).IsExternal);
+    }
 }

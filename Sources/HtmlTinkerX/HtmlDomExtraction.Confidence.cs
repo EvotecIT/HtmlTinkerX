@@ -9,7 +9,7 @@ public static partial class HtmlDomExtraction {
         IElement[] items = document.QuerySelectorAll(selector).ToArray();
         if (items.Length == 0) return "Low";
         HtmlDomIndex index = new(document);
-        HtmlDomSelectorFieldCandidate[] fields = DiscoverFields(items, GetEffectiveBaseUri(document, null), index, completeStructuralEvidence: true);
+        HtmlDomSelectorFieldCandidate[] fields = DiscoverFields(items, HtmlUriUtility.GetBaseUri(document, null), index, completeStructuralEvidence: true);
         return DescribeCollectionConfidence(ScoreCollection(items, fields, string.Empty, selector, index, structuralOnly: true));
     }
 

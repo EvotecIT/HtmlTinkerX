@@ -489,7 +489,7 @@ internal sealed class HtmlBrowserScopedHeaderInterceptor : IAsyncDisposable {
             return;
         }
         _cleanupTimedOut();
-        ObserveLateFault(cleanup);
+        HtmlBrowser.ObserveLateFault(cleanup);
     }
 
     private async Task DisposeCoreAsync() {
@@ -526,13 +526,6 @@ internal sealed class HtmlBrowserScopedHeaderInterceptor : IAsyncDisposable {
         }
         try { await _session.DetachAsync().ConfigureAwait(false); } catch (PlaywrightException) { }
     }
-
-    private static void ObserveLateFault(Task task) =>
-        _ = task.ContinueWith(
-            static completed => _ = completed.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
 
     private static void NoOp() { }
 

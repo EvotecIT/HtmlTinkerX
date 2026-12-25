@@ -162,7 +162,7 @@ public static class HtmlSsoHandoffAnalyzer {
         return HtmlSensitiveValueRedactor.IsSensitiveName(fieldName) ? "<redacted>" : HtmlSensitiveValueRedactor.RedactSensitiveEvidenceText(value);
     }
 
-    private static string NormalizeSsoFieldName(string name) {
+    internal static string NormalizeSsoFieldName(string name) {
         if (string.IsNullOrWhiteSpace(name)) {
             return string.Empty;
         }

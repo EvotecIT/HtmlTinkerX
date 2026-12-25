@@ -43,9 +43,15 @@ public static class HtmlOptimizer {
             throw new ArgumentNullException(nameof(css));
         }
 
+        int stackSize = MinifierStack.ForStyle(css);
+        if (stackSize == MinifierStack.TooDeep) {
+            LoggingMessages.Logger.WriteWarning("OptimizeCss -The CSS has too many or too deeply nested blocks to be minified and is returned unchanged.");
+            return css;
+        }
+
         var protection = CssMathProtection.Create(css, out string protectedCss);
         var settings = new NUglify.Css.CssSettings { DecodeEscapes = false };
-        var result = NUglify.Uglify.Css(protectedCss, settings);
+        var result = StackGuard.Run(() => NUglify.Uglify.Css(protectedCss, settings), stackSize);
         if (result.HasErrors) {
             string errors = string.Join(", ", result.Errors.Select(e => e.ToString()));
             LoggingMessages.Logger.WriteWarning($"OptimizeCss -Errors: {errors}");
@@ -127,22 +133,24 @@ public static class HtmlOptimizer {
         }
 
         HtmlSettings effectiveSettings = CloneHtmlSettings(settings);
-        if (HtmlNesting.IsTooDeep(html, effectiveSettings)) {
+        HtmlDocument document = new NUglify.Html.HtmlParser(html, null, effectiveSettings).Parse();
+        if (HtmlNesting.IsTooDeep(document)) {
             LoggingMessages.Logger.WriteWarning($"Optimize-HTML -The markup nests more than {HtmlNesting.MaximumDepth} elements and is returned unchanged.");
             return html;
         }
 
+        int stackSize = MinifierStack.ForDocument(document, effectiveSettings);
         bool hasMotw =
             html.IndexOf("<!-- saved from url=(0014)about:internet -->", StringComparison.OrdinalIgnoreCase) >= 0;
 
-        string? output = HtmlCssOptimization.Optimize(html, effectiveSettings);
+        string? output = StackGuard.Run(() => HtmlCssOptimization.Optimize(document, effectiveSettings), stackSize);
         if (output == null) {
             // Continue to honor HTML transformations when a protected CSS span
             // cannot be restored, while leaving embedded CSS untouched.
             effectiveSettings.MinifyCss = false;
             effectiveSettings.MinifyCssAttributes = false;
             effectiveSettings.PrettyPrint = false;
-            output = Uglify.Html(html, effectiveSettings).Code ?? string.Empty;
+            output = StackGuard.Run(() => Uglify.Html(html, effectiveSettings), stackSize).Code ?? string.Empty;
         }
         output = ShortenBooleanAttributesIfRequested(output, effectiveSettings);
 
@@ -309,7 +317,7 @@ public static class HtmlOptimizer {
             }
 
             Uri? uri = null;
-            if (Uri.TryCreate(src, UriKind.Absolute, out Uri? absolute)) {
+            if (HtmlUriUtility.TryCreateAbsolute(src, out Uri? absolute)) {
                 uri = absolute;
             } else if (!string.IsNullOrEmpty(baseUrl) && Uri.TryCreate(new Uri(baseUrl), src, out Uri? relative)) {
                 uri = relative;
@@ -356,10 +364,18 @@ public static class HtmlOptimizer {
             throw new ArgumentNullException(nameof(js));
         }
 
-        var result = NUglify.Uglify.Js(js);
+        int stackSize = MinifierStack.ForScript(js);
+        if (stackSize == MinifierStack.TooDeep) {
+            LoggingMessages.Logger.WriteWarning("Optimize-JavaScript -The script nests too deeply to be minified and is returned unchanged.");
+            return js;
+        }
+
+        var result = StackGuard.Run(() => NUglify.Uglify.Js(js), stackSize);
         if (result.HasErrors) {
             string errors = string.Join(", ", result.Errors.Select(e => e.ToString()));
             LoggingMessages.Logger.WriteWarning($"Optimize-JavaScript -Errors: {errors}");
+            // After an error the minifier leaves out the code that it could not read.
+            return js;
         }
 
         return result.Code ?? string.Empty;

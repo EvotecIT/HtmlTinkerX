@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -22,7 +23,9 @@ internal sealed class HtmlDomIndex {
     private readonly int[] _tagPaths;
     private readonly int[] _previousSiblings;
     private readonly Dictionary<IElement, int> _positions;
-    private readonly Dictionary<string, int[]?> _matches = new(StringComparer.Ordinal);
+    private readonly int[] _parents;
+    private readonly Dictionary<string, SelectorMatches?> _matches = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Selector, string Ancestor), int[]> _matchesUnder = new();
 
     internal HtmlDomIndex(IDocument document) {
         Document = document;
@@ -36,7 +39,9 @@ internal sealed class HtmlDomIndex {
         _typePositions = new int[count];
         _tagPaths = new int[count];
         _previousSiblings = new int[count];
+        _parents = new int[count];
         Dictionary<int, int> lastChildren = new();
+        Dictionary<(int Parent, int TagPath), int> lastOfType = new();
         Dictionary<(int Parent, string Tag), int> tagPaths = new();
 
         for (int position = 0; position < count; position++) {
@@ -44,6 +49,7 @@ internal sealed class HtmlDomIndex {
             _positions[element] = position;
             _lastDescendant[position] = position;
             int parent = element.ParentElement != null && _positions.TryGetValue(element.ParentElement, out int known) ? known : -1;
+            _parents[position] = parent;
             _previousSiblings[position] = parent >= 0 && lastChildren.TryGetValue(parent, out int previous) ? previous : -1;
             if (parent >= 0) lastChildren[parent] = position;
             _insideNavigation[position] = IsNavigation(element) || (parent >= 0 && _insideNavigation[parent]);
@@ -54,13 +60,19 @@ internal sealed class HtmlDomIndex {
             }
 
             _tagPaths[position] = pathId;
+            if (parent < 0) continue;
+            // An only child of its type keeps zero until a second one turns up.
+            if (lastOfType.TryGetValue((parent, pathId), out int sameType)) {
+                if (_typePositions[sameType] == 0) _typePositions[sameType] = 1;
+                _typePositions[position] = _typePositions[sameType] + 1;
+            }
+
+            lastOfType[(parent, pathId)] = position;
         }
 
         for (int position = count - 1; position > 0; position--) {
-            IElement? parentElement = _elements[position].ParentElement;
-            if (parentElement != null && _positions.TryGetValue(parentElement, out int parent)) {
-                _lastDescendant[parent] = Math.Max(_lastDescendant[parent], _lastDescendant[position]);
-            }
+            int parent = _parents[position];
+            if (parent >= 0) _lastDescendant[parent] = Math.Max(_lastDescendant[parent], _lastDescendant[position]);
         }
     }
 
@@ -109,7 +121,7 @@ internal sealed class HtmlDomIndex {
     /// <summary>Whitespace-normalized text content.</summary>
     internal string GetText(IElement element) {
         int position = _positions[element];
-        return _text[position] ??= HtmlDomExtraction.NormalizeWhitespace(element.TextContent);
+        return _text[position] ??= HtmlTextUtility.NormalizeWhitespace(element.TextContent);
     }
 
     /// <summary>Tag, class and identity-attribute selector for one element.</summary>
@@ -119,29 +131,14 @@ internal sealed class HtmlDomIndex {
     }
 
     /// <summary>One-based position among siblings with the same tag, or zero when there are no such siblings.</summary>
-    internal int GetPositionOfType(IElement element) {
-        int position = _positions[element];
-        if (_typePositions[position] != 0) return Math.Max(_typePositions[position], 0);
-
-        IElement? parent = element.ParentElement;
-        if (parent == null) return 0;
-        foreach (IGrouping<string, IElement> group in parent.Children.GroupBy(
-                     static child => child.LocalName, StringComparer.OrdinalIgnoreCase)) {
-            IElement[] siblings = group.ToArray();
-            for (int index = 0; index < siblings.Length; index++) {
-                _typePositions[_positions[siblings[index]]] = siblings.Length == 1 ? -1 : index + 1;
-            }
-        }
-
-        return Math.Max(_typePositions[position], 0);
-    }
+    internal int GetPositionOfType(IElement element) => _typePositions[_positions[element]];
 
     /// <summary>Whether the selector could be evaluated.</summary>
     internal bool IsValidSelector(string selector) => GetMatches(selector) != null;
 
     /// <summary>Descendants of an item that match a selector. Returns null for an invalid selector.</summary>
     internal IReadOnlyList<IElement>? Select(IElement item, string selector) {
-        int[]? matches = GetMatches(selector);
+        int[]? matches = GetMatches(selector)?.Positions;
         if (matches == null) return null;
         GetRange(item, matches, out int from, out int to);
         IElement[] result = new IElement[to - from];
@@ -151,44 +148,78 @@ internal sealed class HtmlDomIndex {
 
     /// <summary>First descendant of an item that matches a selector.</summary>
     internal IElement? First(IElement item, string selector) {
-        int[]? matches = GetMatches(selector);
+        int[]? matches = GetMatches(selector)?.Positions;
         if (matches == null) return null;
         GetRange(item, matches, out int from, out int to);
         return from < to ? _elements[matches[from]] : null;
     }
 
+    /// <summary>Whether at most one descendant of an item matches a valid selector.</summary>
+    internal bool IsUnique(IElement item, string selector) => HasAtMostOne(item, GetMatches(selector)!.Positions);
+
+    /// <summary>Whether at most one descendant of an item matches a valid selector and is somewhere under a match of another.</summary>
+    internal bool IsUniqueUnder(IElement item, string selector, string ancestorSelector) {
+        if (!_matchesUnder.TryGetValue((selector, ancestorSelector), out int[]? positions)) {
+            bool[] covered = new bool[_elements.Length];
+            foreach (int ancestor in GetMatches(ancestorSelector)!.Positions) {
+                // Descendants are contiguous, so a range that has been marked already is not walked again.
+                for (int position = _lastDescendant[ancestor]; position > ancestor && !covered[position]; position--) covered[position] = true;
+            }
+
+            positions = Array.FindAll(GetMatches(selector)!.Positions, position => covered[position]);
+            _matchesUnder.Add((selector, ancestorSelector), positions);
+        }
+
+        return HasAtMostOne(item, positions);
+    }
+
     /// <summary>
-    /// Whether at most <paramref name="maximum"/> descendants of an item match a selector and an extra condition.
-    /// The selector must be valid.
+    /// Whether at most one descendant of an item matches a path of valid selectors. The path starts with the element and
+    /// continues with its parents. A position of zero accepts any position among siblings with the same tag.
     /// </summary>
-    internal bool HasAtMost(IElement item, string selector, int maximum, Func<IElement, bool>? condition = null) {
-        int[] matches = GetMatches(selector)!;
-        GetRange(item, matches, out int from, out int to);
-        if (condition == null) return to - from <= maximum;
-        int count = 0;
+    internal bool IsUniquePath(IElement item, IReadOnlyList<(string Selector, int Position)> path) {
+        SelectorMatches[] matches = path.Select(segment => GetMatches(segment.Selector)!).ToArray();
+        int[] candidates = matches[0].Positions;
+        GetRange(item, candidates, out int from, out int to);
+        bool found = false;
         for (int index = from; index < to; index++) {
-            if (condition(_elements[matches[index]]) && ++count > maximum) return false;
+            int current = candidates[index];
+            int segment = 0;
+            while (segment < matches.Length && current >= 0
+                // The position is much cheaper to check and rules out nearly every candidate in a long list.
+                && (path[segment].Position == 0 || Math.Max(_typePositions[current], 1) == path[segment].Position)
+                && matches[segment].Contains(current)) {
+                current = _parents[current];
+                segment++;
+            }
+
+            if (segment < matches.Length) continue;
+            if (found) return false;
+            found = true;
         }
 
         return true;
     }
 
-    internal bool Matches(IElement element, string selector) {
-        int[]? matches = GetMatches(selector);
-        return matches != null && Array.BinarySearch(matches, _positions[element]) >= 0;
-    }
+    internal bool Matches(IElement element, string selector) => GetMatches(selector)?.Contains(_positions[element]) == true;
 
-    private int[]? GetMatches(string selector) {
-        if (_matches.TryGetValue(selector, out int[]? known)) return known;
-        int[]? result;
+    private SelectorMatches? GetMatches(string selector) {
+        if (_matches.TryGetValue(selector, out SelectorMatches? known)) return known;
+        SelectorMatches? result;
         try {
-            result = Document.QuerySelectorAll(selector).Select(element => _positions[element]).ToArray();
+            result = new SelectorMatches(Document.QuerySelectorAll(selector).Select(element => _positions[element]).ToArray(), _elements.Length);
         } catch (Exception exception) when (exception is DomException or ArgumentException) {
             result = null;
         }
 
         _matches[selector] = result;
         return result;
+    }
+
+    private bool HasAtMostOne(IElement item, int[] matches) {
+        int position = _positions[item];
+        int second = LowerBound(matches, position + 1) + 1;
+        return second >= matches.Length || matches[second] > _lastDescendant[position];
     }
 
     private void GetRange(IElement item, int[] matches, out int from, out int to) {
@@ -206,6 +237,22 @@ internal sealed class HtmlDomIndex {
         element.LocalName.Equals("nav", StringComparison.OrdinalIgnoreCase)
         || element.LocalName.Equals("header", StringComparison.OrdinalIgnoreCase)
         || element.GetAttribute("role")?.Equals("navigation", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>Sorted positions of the elements that match one selector.</summary>
+    private sealed class SelectorMatches {
+        private readonly BitArray? _lookup;
+
+        internal SelectorMatches(int[] positions, int elementCount) {
+            Positions = positions;
+            if (positions.Length <= 16) return;
+            _lookup = new BitArray(elementCount);
+            foreach (int position in positions) _lookup[position] = true;
+        }
+
+        internal int[] Positions { get; }
+
+        internal bool Contains(int position) => _lookup?[position] ?? Array.IndexOf(Positions, position) >= 0;
+    }
 
     private sealed class ElementReferenceComparer : IEqualityComparer<IElement> {
         internal static readonly ElementReferenceComparer Instance = new();

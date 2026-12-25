@@ -259,12 +259,14 @@ public static class HtmlFormatter {
         settings.CssSettings.RemoveEmptyBlocks = removeEmptyBlocks;
         settings.CssSettings.DecodeEscapes = false;
 
-        if (HtmlNesting.IsTooDeep(html, settings)) {
+        var document = new NUglify.Html.HtmlParser(html, null, settings).Parse();
+        if (HtmlNesting.IsTooDeep(document)) {
             LoggingMessages.Logger.WriteWarning($"Format-HTML -The markup nests more than {HtmlNesting.MaximumDepth} elements and is returned unchanged.");
             return html;
         }
 
-        var result = Uglify.Html(html, settings);
+        int stackSize = MinifierStack.ForDocument(document, settings);
+        var result = StackGuard.Run(() => Uglify.Html(html, settings), stackSize);
         if (result.HasErrors) {
             string errors = string.Join(", ", result.Errors.Select(e => e.ToString()));
             LoggingMessages.Logger.WriteWarning($"FormatHtml -Errors: {errors}");

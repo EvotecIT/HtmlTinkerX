@@ -57,7 +57,7 @@ public static class HtmlPageReader {
             FinalUrl = (effective.FinalUri ?? effective.SourceUri)?.AbsoluteUri ?? string.Empty,
             EffectiveBaseUrl = effectiveBaseUri?.AbsoluteUri ?? string.Empty,
             AnalysisMode = string.IsNullOrWhiteSpace(effective.AnalysisMode) ? "Static" : effective.AnalysisMode,
-            Title = FirstNonEmpty(semantic.Title, readableText.Title),
+            Title = HtmlTextUtility.FirstNonEmpty(semantic.Title, readableText.Title),
             Content = content,
             ReadableText = readableText,
             Markdown = effective.IncludeMarkdown
@@ -100,7 +100,4 @@ public static class HtmlPageReader {
 
     private static IReadOnlyList<HtmlDataItem> FilterData(IEnumerable<HtmlDataItem> data, string kind) =>
         data.Where(item => item.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase)).ToArray();
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
 }

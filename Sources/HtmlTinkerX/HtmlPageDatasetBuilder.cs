@@ -31,14 +31,14 @@ public static class HtmlPageDatasetBuilder {
             throw new ArgumentOutOfRangeException(nameof(options), "MaxChunkWords must be at least 50.");
         }
 
-        string sourceText = FirstNonEmpty(workbench.ReadableText?.Text, StripMarkdown(workbench.Markdown));
+        string sourceText = HtmlTextUtility.FirstNonEmpty(workbench.ReadableText?.Text, StripMarkdown(workbench.Markdown));
         List<string> chunkTexts = BuildTextChunks(sourceText, effectiveOptions.MaxChunkWords);
         if (chunkTexts.Count == 0) {
             chunkTexts.Add(string.Empty);
         }
 
         List<string> markdownChunks = effectiveOptions.IncludeMarkdown
-            ? BuildTextChunks(FirstNonEmpty(workbench.Markdown, sourceText), effectiveOptions.MaxChunkWords)
+            ? BuildTextChunks(HtmlTextUtility.FirstNonEmpty(workbench.Markdown, sourceText), effectiveOptions.MaxChunkWords)
             : new List<string>();
 
         IReadOnlyList<string> headings = ExtractHeadings(workbench);
@@ -110,7 +110,7 @@ public static class HtmlPageDatasetBuilder {
     }
 
     private static IReadOnlyList<string> ExtractHeadings(HtmlPageWorkbenchResult workbench) {
-        string html = FirstNonEmpty(workbench.RenderedSnapshot?.Html, workbench.Html);
+        string html = HtmlTextUtility.FirstNonEmpty(workbench.RenderedSnapshot?.Html, workbench.Html);
         if (string.IsNullOrWhiteSpace(html)) {
             return Array.Empty<string>();
         }
@@ -159,9 +159,9 @@ public static class HtmlPageDatasetBuilder {
         List<HtmlPageDatasetProvenanceEntry> provenance = new() {
             new HtmlPageDatasetProvenanceEntry {
                 Kind = "ReadableText",
-                Name = SanitizeProvenanceText(FirstNonEmpty(workbench.ReadableText?.Title, workbench.Title)),
+                Name = SanitizeProvenanceText(HtmlTextUtility.FirstNonEmpty(workbench.ReadableText?.Title, workbench.Title)),
                 Selector = workbench.ReadableText?.SelectorHint ?? string.Empty,
-                Url = SanitizeUrl(FirstNonEmpty(workbench.FinalUrl, workbench.SourceUrl)),
+                Url = SanitizeUrl(HtmlTextUtility.FirstNonEmpty(workbench.FinalUrl, workbench.SourceUrl)),
                 Source = workbench.AnalysisMode
             }
         };
@@ -252,7 +252,4 @@ public static class HtmlPageDatasetBuilder {
 
     private static string NormalizeWhitespace(string value) =>
         string.Join(" ", (value ?? string.Empty).Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
 }

@@ -11,17 +11,6 @@ internal static class HtmlNesting {
     // A thread-pool thread overflows at roughly 1,500 levels. Browsers and AngleSharp stop nesting at about 512.
     internal const int MaximumDepth = 256;
 
-    /// <summary>Whether NUglify nests the markup too deeply when it reads it with these settings.</summary>
-    internal static bool IsTooDeep(string html, HtmlSettings settings) {
-        // Every level needs a tag, so small markup is not parsed for this.
-        int tags = 0;
-        for (int position = html.IndexOf('<'); position >= 0; position = html.IndexOf('<', position + 1)) {
-            if (++tags > MaximumDepth) return IsTooDeep(new NUglify.Html.HtmlParser(html, null, settings).Parse());
-        }
-
-        return false;
-    }
-
     /// <summary>Whether a tree that NUglify has built is too deep to be minified or written.</summary>
     internal static bool IsTooDeep(HtmlNode root) {
         Stack<(HtmlNode Node, int Depth)> open = new();

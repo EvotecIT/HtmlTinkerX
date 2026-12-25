@@ -57,7 +57,7 @@ public static partial class HtmlParserFromForm {
             metadata.Action = form.GetAttribute("action") ?? string.Empty;
             metadata.SourceUri = sourceUri;
             metadata.FinalUri = finalUri;
-            metadata.BaseUri = HtmlFormUrlUtilities.GetEffectiveBaseUri(document, finalUri);
+            metadata.BaseUri = HtmlUriUtility.GetBaseUri(document, finalUri);
             Uri? actionBase = string.IsNullOrWhiteSpace(metadata.Action) ? finalUri : metadata.BaseUri;
             if (actionBase != null && HtmlFormUrlUtilities.TryResolveAction(metadata.Action, actionBase, out Uri actionUri)) {
                 metadata.ResolvedActionUri = actionUri;

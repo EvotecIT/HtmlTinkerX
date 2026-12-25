@@ -194,15 +194,8 @@ internal sealed class HtmlBrowserStorageInitialization : IAsyncDisposable {
             return;
         }
         _cleanupTimedOut();
-        ObserveLateFault(cleanup);
+        HtmlBrowser.ObserveLateFault(cleanup);
     }
-
-    private static void ObserveLateFault(Task task) =>
-        _ = task.ContinueWith(
-            static completed => _ = completed.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
 
     private static void NoOp() { }
 

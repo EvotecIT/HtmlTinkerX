@@ -264,7 +264,7 @@ public static partial class HtmlCrawler {
         }
 
         const int maxLength = 56;
-        string normalized = NormalizeWhitespace(summary);
+        string normalized = HtmlTextUtility.NormalizeWhitespace(summary);
         if (normalized.Length <= maxLength) {
             return normalized;
         }

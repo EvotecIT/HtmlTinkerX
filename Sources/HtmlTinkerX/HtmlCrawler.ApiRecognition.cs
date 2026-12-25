@@ -100,7 +100,7 @@ public static partial class HtmlCrawler {
         IElement? sibling = element.PreviousElementSibling;
         while (sibling != null) {
             if (Regex.IsMatch(sibling.LocalName, "^h[1-6]$", RegexOptions.IgnoreCase)) {
-                return NormalizeWhitespace(sibling.TextContent);
+                return HtmlTextUtility.NormalizeWhitespace(sibling.TextContent);
             }
 
             sibling = sibling.PreviousElementSibling;
@@ -113,7 +113,7 @@ public static partial class HtmlCrawler {
         IElement? sibling = element.PreviousElementSibling;
         while (sibling != null) {
             if (Regex.IsMatch(sibling.LocalName, "^h[1-6]$", RegexOptions.IgnoreCase)) {
-                string heading = NormalizeWhitespace(sibling.TextContent);
+                string heading = HtmlTextUtility.NormalizeWhitespace(sibling.TextContent);
                 if (TryParseApiMethodAndPath(heading, out _, out _)) {
                     return heading;
                 }
@@ -129,7 +129,7 @@ public static partial class HtmlCrawler {
         IElement? sibling = element.NextElementSibling;
         while (sibling != null) {
             if (string.Equals(sibling.LocalName, "p", StringComparison.OrdinalIgnoreCase)) {
-                return NormalizeWhitespace(sibling.TextContent);
+                return HtmlTextUtility.NormalizeWhitespace(sibling.TextContent);
             }
             if (Regex.IsMatch(sibling.LocalName, "^h[1-6]$", RegexOptions.IgnoreCase)) {
                 break;
@@ -216,7 +216,7 @@ public static partial class HtmlCrawler {
         }
 
         return normalized.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(segment => NormalizeWhitespace(segment))
+            .Select(segment => HtmlTextUtility.NormalizeWhitespace(segment))
             .Where(segment => !string.IsNullOrWhiteSpace(segment))
             .ToList();
     }
@@ -692,7 +692,7 @@ public static partial class HtmlCrawler {
             return string.IsNullOrWhiteSpace(attribute) ? null : element.GetAttribute(attribute!);
         }
 
-        return NormalizeWhitespace(element.TextContent);
+        return HtmlTextUtility.NormalizeWhitespace(element.TextContent);
     }
 
     private static object? ResolveStructuredPath(object? current, string path) {
@@ -780,7 +780,7 @@ public static partial class HtmlCrawler {
 
         IDocument document = HtmlParser.ParseWithAngleSharp(html!);
         return document.QuerySelectorAll("h1, h2, h3, h4, h5, h6")
-            .Select(element => NormalizeWhitespace(element.TextContent))
+            .Select(element => HtmlTextUtility.NormalizeWhitespace(element.TextContent))
             .Where(text => !string.IsNullOrWhiteSpace(text))
             .Distinct(StringComparer.Ordinal)
             .Take(12)
@@ -833,7 +833,7 @@ public static partial class HtmlCrawler {
         }
 
         const int maxLength = 180;
-        string normalized = NormalizeWhitespace(text);
+        string normalized = HtmlTextUtility.NormalizeWhitespace(text);
         if (normalized.Length <= maxLength) {
             return normalized;
         }
@@ -844,14 +844,6 @@ public static partial class HtmlCrawler {
         }
 
         return normalized.Substring(0, cut).TrimEnd() + "...";
-    }
-
-    private static string NormalizeWhitespace(string? value) {
-        if (string.IsNullOrWhiteSpace(value)) {
-            return string.Empty;
-        }
-
-        return Regex.Replace(value!, @"\s+", " ").Trim();
     }
 
     private static string? BuildRelativeOptionalPath(string? fromFilePath, string? toFilePath) {

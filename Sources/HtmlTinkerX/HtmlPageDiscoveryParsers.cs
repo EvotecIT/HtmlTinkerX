@@ -204,7 +204,7 @@ public static class HtmlLinkedJavaScriptEndpointParser {
         }
 
         IDocument document = HtmlParser.ParseWithAngleSharp(html);
-        Uri effectiveBaseUri = effectiveBaseUriOverride ?? HtmlModernParserUtilities.GetEffectiveBaseUri(document, pageBaseUri) ?? pageBaseUri;
+        Uri effectiveBaseUri = effectiveBaseUriOverride ?? HtmlUriUtility.GetBaseUri(document, pageBaseUri) ?? pageBaseUri;
         List<HtmlLinkedJavaScriptEndpoint> endpoints = new();
         int scriptIndex = 0;
         foreach (IElement script in document.QuerySelectorAll("script")) {
@@ -222,7 +222,7 @@ public static class HtmlLinkedJavaScriptEndpointParser {
 
             string source = script.GetAttribute("src") ?? string.Empty;
             string selector = CreateScriptSelector(script, scriptIndex);
-            string scriptUrl = HtmlModernParserUtilities.ResolveUrl(source, effectiveBaseUri);
+            string scriptUrl = HtmlUriUtility.ResolveUrl(source, effectiveBaseUri);
             bool isExternal = HtmlModernParserUtilities.IsExternal(scriptUrl, pageBaseUri);
             if (isExternal && !includeExternal) {
                 scriptIndex++;
@@ -317,7 +317,7 @@ public static class HtmlImageCandidateParser {
         }
 
         IDocument document = HtmlParser.ParseWithAngleSharp(html);
-        Uri? effectiveBaseUri = HtmlModernParserUtilities.GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
         List<HtmlImageCandidate> candidates = new();
         foreach (IElement image in document.QuerySelectorAll("img")) {
             AddCandidate(candidates, image, "src", image.GetAttribute("src"), effectiveBaseUri, baseUri);
@@ -355,7 +355,7 @@ public static class HtmlImageCandidateParser {
             return;
         }
 
-        foreach (string part in SplitSrcSet(srcset!)) {
+        foreach (string part in HtmlTextUtility.SplitSourceSet(srcset!)) {
             string candidate = part.Trim();
             if (candidate.Length == 0) {
                 continue;
@@ -379,33 +379,11 @@ public static class HtmlImageCandidateParser {
         }
     }
 
-    private static IEnumerable<string> SplitSrcSet(string srcset) {
-        int start = 0;
-        for (int index = 0; index < srcset.Length; index++) {
-            char current = srcset[index];
-            if (current != ',') {
-                continue;
-            }
-
-            string candidate = srcset.Substring(start, index - start).TrimStart();
-            if (candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-                && !candidate.Any(char.IsWhiteSpace)
-                && !IsSeparatorAfterDataUrl(srcset, index)) {
-                continue;
-            }
-
-            yield return srcset.Substring(start, index - start);
-            start = index + 1;
-        }
-
-        yield return srcset.Substring(start);
-    }
-
     internal static string GetBestSourceSetSource(string? srcset) {
         if (string.IsNullOrWhiteSpace(srcset)) return string.Empty;
         string bestSource = string.Empty;
         double bestScore = double.MinValue;
-        foreach (string part in SplitSrcSet(srcset!)) {
+        foreach (string part in HtmlTextUtility.SplitSourceSet(srcset!)) {
             string[] pieces = part.Trim().Split(
                 new[] { ' ', '\t', '\r', '\n' },
                 StringSplitOptions.RemoveEmptyEntries);
@@ -434,10 +412,6 @@ public static class HtmlImageCandidateParser {
         return bestSource;
     }
 
-    private static bool IsSeparatorAfterDataUrl(string srcset, int commaIndex) {
-        return commaIndex + 1 >= srcset.Length || char.IsWhiteSpace(srcset[commaIndex + 1]);
-    }
-
     private static void AddCandidate(List<HtmlImageCandidate> candidates, IElement element, string attribute, string? value, Uri? resolveBaseUri, Uri? pageBaseUri) {
         if (string.IsNullOrWhiteSpace(value)) {
             return;
@@ -447,7 +421,7 @@ public static class HtmlImageCandidateParser {
     }
 
     private static HtmlImageCandidate CreateCandidate(int index, IElement element, string attribute, string source, Uri? resolveBaseUri, Uri? pageBaseUri) {
-        string url = HtmlModernParserUtilities.ResolveUrl(source, resolveBaseUri);
+        string url = HtmlUriUtility.ResolveUrl(source, resolveBaseUri);
         return new HtmlImageCandidate {
             Index = index,
             Element = element.LocalName,
@@ -547,7 +521,7 @@ public static class HtmlWebManifestParser {
     }
 
     private static string Resolve(string value, Uri? baseUri) {
-        return string.IsNullOrWhiteSpace(value) ? string.Empty : HtmlModernParserUtilities.ResolveUrl(value, baseUri);
+        return string.IsNullOrWhiteSpace(value) ? string.Empty : HtmlUriUtility.ResolveUrl(value, baseUri);
     }
 }
 
@@ -596,7 +570,7 @@ public static class HtmlWellKnownParser {
                 Kind = "security.txt",
                 Field = field,
                 Value = value,
-                Url = IsSecurityUrlField(field) ? HtmlModernParserUtilities.ResolveUrl(value, baseUri) : string.Empty,
+                Url = IsSecurityUrlField(field) ? HtmlUriUtility.ResolveUrl(value, baseUri) : string.Empty,
                 LineNumber = index + 1
             });
         }
@@ -639,7 +613,7 @@ public static class HtmlWellKnownParser {
         List<HtmlWellKnownRecord> records = new();
         string[] lines = SplitLines(content);
         for (int index = 0; index < lines.Length; index++) {
-            string line = StripComment(lines[index]).Trim();
+            string line = HtmlTextUtility.StripComment(lines[index]).Trim();
             if (line.Length == 0) {
                 continue;
             }
@@ -685,11 +659,6 @@ public static class HtmlWellKnownParser {
 
     private static string[] SplitLines(string content) {
         return content.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-    }
-
-    private static string StripComment(string line) {
-        int index = line.IndexOf('#');
-        return index >= 0 ? line.Substring(0, index) : line;
     }
 
     private static bool IsSecurityUrlField(string field) {

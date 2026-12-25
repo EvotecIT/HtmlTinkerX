@@ -95,7 +95,7 @@ public static partial class HtmlDomExtraction {
             document,
             itemSelector,
             properties,
-            GetEffectiveBaseUri(document, baseUri));
+            HtmlUriUtility.GetBaseUri(document, baseUri));
     }
 
     private static IReadOnlyList<HtmlDomExtractionRecord> Extract(
@@ -176,8 +176,8 @@ public static partial class HtmlDomExtraction {
         IDocument document, string? query = null, Uri? baseUri = null,
         int minimumRepeatCount = 2, int limit = 10, HtmlDomCommandSource? commandSource = null, HtmlDomIndex? index = null) {
         index ??= new HtmlDomIndex(document);
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
-        string normalizedQuery = NormalizeWhitespace(query);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
+        string normalizedQuery = HtmlTextUtility.NormalizeWhitespace(query);
         HashSet<string> selectors = new(StringComparer.Ordinal);
         Dictionary<IElement, bool> queryMatches = new();
         Dictionary<string, HtmlDomSelectorFieldCandidate[]> fieldsByItems = new(StringComparer.Ordinal);
@@ -330,7 +330,7 @@ public static partial class HtmlDomExtraction {
                 nameof(definition.ValueKind));
         }
 
-        return index?.GetText(element) ?? NormalizeWhitespace(element.TextContent);
+        return index?.GetText(element) ?? HtmlTextUtility.NormalizeWhitespace(element.TextContent);
     }
 
     private static HtmlDomSelectorFieldCandidate[] DiscoverFields(
@@ -522,26 +522,26 @@ public static partial class HtmlDomExtraction {
         }
     }
 
-    private static bool IsSemanticTextElement(IElement element) {
-        if (new[] { "a", "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "strong", "em", "time", "data", "dd", "dt" }
-            .Contains(element.LocalName, StringComparer.OrdinalIgnoreCase)) {
-            return true;
-        }
+    private static readonly HashSet<string> SemanticTextTags = new(StringComparer.OrdinalIgnoreCase) {
+        "a", "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "strong", "em", "time", "data", "dd", "dt"
+    };
 
-        return element.Children.Length == 0 && element.ClassList.Length > 0;
+    private static bool IsSemanticTextElement(IElement element) {
+        return SemanticTextTags.Contains(element.LocalName)
+            || (element.Children.Length == 0 && element.ClassList.Length > 0);
     }
 
     private static string BuildRelativeSelector(IElement item, IElement element, HtmlDomIndex index) {
         string local = index.GetLocalSelector(element);
         if (!index.IsValidSelector(local)) return string.Empty;
-        if (index.HasAtMost(item, local, 1)) return local;
+        if (index.IsUnique(item, local)) return local;
 
         IElement? parent = element.ParentElement;
         int depth = 0;
         while (parent != null && !ReferenceEquals(parent, item) && depth < 3) {
             string parentSelector = index.GetLocalSelector(parent);
             if (!index.IsValidSelector(parentSelector)) return local;
-            if (index.HasAtMost(item, local, 1, candidate => HasMatchingAncestor(candidate, parentSelector, index))) {
+            if (index.IsUniqueUnder(item, local, parentSelector)) {
                 return parentSelector + " " + local;
             }
 
@@ -552,25 +552,16 @@ public static partial class HtmlDomExtraction {
         return BuildPositionalSelector(item, element, index) ?? local;
     }
 
-    private static bool HasMatchingAncestor(IElement element, string selector, HtmlDomIndex index) {
-        for (IElement? ancestor = element.ParentElement; ancestor != null; ancestor = ancestor.ParentElement) {
-            if (index.Matches(ancestor, selector)) return true;
-        }
-
-        return false;
-    }
-
     private static string? BuildPositionalSelector(IElement item, IElement element, HtmlDomIndex index) {
         // Innermost segment first, so a candidate's own parents can be checked in the same order.
         List<(string Selector, int Position)> segments = new();
-        string elementSelector = index.GetLocalSelector(element);
         for (IElement? current = element;
              current != null && !ReferenceEquals(current, item) && segments.Count < 4;
              current = current.ParentElement) {
             string local = index.GetLocalSelector(current);
             if (!index.IsValidSelector(local)) return null;
             segments.Add((local, index.GetPositionOfType(current)));
-            if (index.HasAtMost(item, elementSelector, 1, candidate => MatchesPath(candidate, segments, index))) {
+            if (index.IsUniquePath(item, segments)) {
                 return string.Join(
                     " > ",
                     segments.AsEnumerable().Reverse().Select(static segment => segment.Position == 0
@@ -580,22 +571,6 @@ public static partial class HtmlDomExtraction {
         }
 
         return null;
-    }
-
-    private static bool MatchesPath(IElement element, List<(string Selector, int Position)> segments, HtmlDomIndex index) {
-        IElement? current = element;
-        foreach ((string selector, int position) in segments) {
-            // The position is much cheaper to check and rules out nearly every candidate in a long list.
-            if (current == null
-                || (position != 0 && Math.Max(index.GetPositionOfType(current), 1) != position)
-                || !index.Matches(current, selector)) {
-                return false;
-            }
-
-            current = current.ParentElement;
-        }
-
-        return true;
     }
 
     internal static string BuildLocalSelector(IElement element, bool includeSemanticAttribute) {
@@ -775,23 +750,6 @@ public static partial class HtmlDomExtraction {
     private static bool ContainsSemanticToken(string value, params string[] tokens) =>
         tokens.Any(token => value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
 
-    private static Uri? GetEffectiveBaseUri(IDocument document, Uri? baseUri) {
-        string? baseHref = document.QuerySelector("base[href]")?.GetAttribute("href");
-        if (string.IsNullOrWhiteSpace(baseHref)) {
-            return baseUri;
-        }
-
-        if (!Uri.TryCreate(baseHref, UriKind.RelativeOrAbsolute, out Uri? parsed)) {
-            return baseUri;
-        }
-
-        if (parsed!.IsAbsoluteUri) {
-            return parsed;
-        }
-
-        return baseUri == null ? null : new Uri(baseUri, parsed);
-    }
-
     private static string ResolveUrl(string value, Uri? baseUri) {
         string normalized = (value ?? string.Empty).Trim();
         if (normalized.Length == 0 || baseUri == null) {
@@ -803,11 +761,6 @@ public static partial class HtmlDomExtraction {
         // Pages contain links such as "//" that cannot be combined with a base URL.
         return Uri.TryCreate(baseUri, parsed, out Uri? resolved) ? resolved!.ToString() : normalized;
     }
-
-    internal static string NormalizeWhitespace(string? value) =>
-        string.IsNullOrWhiteSpace(value)
-            ? string.Empty
-            : Regex.Replace(value, @"\s+", " ").Trim();
 
     private sealed class FieldObservation {
         internal FieldObservation(string selector, string attribute, string value) {

@@ -123,7 +123,7 @@ public static partial class HtmlCrawler {
     }
 
     private static HtmlCrawlStructuredRegion BuildStructuredRegion(string kind, IElement element) {
-        string text = NormalizeWhitespace(element.TextContent);
+        string text = HtmlTextUtility.NormalizeWhitespace(element.TextContent);
         return new HtmlCrawlStructuredRegion {
             Kind = kind,
             Tag = element.LocalName,
@@ -137,7 +137,7 @@ public static partial class HtmlCrawler {
             LinkCount = element.QuerySelectorAll("a[href]").Length,
             HeadingCount = element.QuerySelectorAll("h1, h2, h3, h4, h5, h6").Length,
             LinkLabels = element.QuerySelectorAll("a[href]")
-                .Select(anchor => NormalizeWhitespace(anchor.TextContent))
+                .Select(anchor => HtmlTextUtility.NormalizeWhitespace(anchor.TextContent))
                 .Where(value => !string.IsNullOrWhiteSpace(value))
                 .Distinct(StringComparer.Ordinal)
                 .Take(12)
@@ -151,7 +151,7 @@ public static partial class HtmlCrawler {
             return false;
         }
 
-        string text = NormalizeWhitespace(element.TextContent);
+        string text = HtmlTextUtility.NormalizeWhitespace(element.TextContent);
         int wordCount = CountWords(text);
         int linkCount = element.QuerySelectorAll("a[href]").Length;
         int headingCount = element.QuerySelectorAll("h1, h2, h3, h4, h5, h6").Length;
@@ -296,7 +296,7 @@ public static partial class HtmlCrawler {
             IElement? anchor = string.Equals(candidate.LocalName, "a", StringComparison.OrdinalIgnoreCase)
                 ? candidate
                 : candidate.QuerySelector("a[href]");
-            string label = NormalizeWhitespace(anchor?.TextContent ?? candidate.TextContent);
+            string label = HtmlTextUtility.NormalizeWhitespace(anchor?.TextContent ?? candidate.TextContent);
             if (string.IsNullOrWhiteSpace(label)) {
                 continue;
             }
@@ -337,21 +337,21 @@ public static partial class HtmlCrawler {
         HashSet<string> seenQuestions = new(StringComparer.OrdinalIgnoreCase);
 
         foreach (IElement questionElement in selectedDocument.QuerySelectorAll("[itemscope][itemtype*='Question' i], [itemprop='mainEntity'][itemscope]")) {
-            string question = NormalizeWhitespace(questionElement.QuerySelector("[itemprop='name']")?.TextContent);
+            string question = HtmlTextUtility.NormalizeWhitespace(questionElement.QuerySelector("[itemprop='name']")?.TextContent);
             IElement? answerElement = questionElement.QuerySelector("[itemprop='acceptedAnswer'] [itemprop='text'], [itemprop='acceptedAnswer']");
-            string answer = NormalizeWhitespace(answerElement?.TextContent);
+            string answer = HtmlTextUtility.NormalizeWhitespace(answerElement?.TextContent);
             string answerMarkdown = answerElement == null ? string.Empty : ConvertSelectedHtmlToMarkdown(answerElement.InnerHtml, null);
             AddStructuredFaqItem(items, seenQuestions, question, answer, answerMarkdown, "Microdata", questionElement);
         }
 
         foreach (IElement details in selectedDocument.QuerySelectorAll("details")) {
-            string question = NormalizeWhitespace(details.QuerySelector("summary")?.TextContent);
+            string question = HtmlTextUtility.NormalizeWhitespace(details.QuerySelector("summary")?.TextContent);
             IElement clone = (IElement)details.Clone(true);
             foreach (IElement summary in clone.QuerySelectorAll("summary").ToArray()) {
                 summary.Remove();
             }
 
-            string answer = NormalizeWhitespace(clone.TextContent);
+            string answer = HtmlTextUtility.NormalizeWhitespace(clone.TextContent);
             string answerMarkdown = string.IsNullOrWhiteSpace(clone.InnerHtml) ? string.Empty : ConvertSelectedHtmlToMarkdown(clone.InnerHtml, null);
             AddStructuredFaqItem(items, seenQuestions, question, answer, answerMarkdown, "Details", details);
         }
@@ -390,7 +390,7 @@ public static partial class HtmlCrawler {
                 continue;
             }
 
-            string? title = NormalizeWhitespace(tableElement.QuerySelector("caption")?.TextContent);
+            string? title = HtmlTextUtility.NormalizeWhitespace(tableElement.QuerySelector("caption")?.TextContent);
             if (string.IsNullOrWhiteSpace(title)) {
                 title = FindNearbyHeadingText(tableElement);
             }
@@ -430,8 +430,8 @@ public static partial class HtmlCrawler {
             }
 
             HtmlCrawlStructuredSpecItem item = new() {
-                Name = NormalizeWhitespace(populated[0].Value ?? populated[0].Key),
-                Value = NormalizeWhitespace(populated[1].Value)
+                Name = HtmlTextUtility.NormalizeWhitespace(populated[0].Value ?? populated[0].Key),
+                Value = HtmlTextUtility.NormalizeWhitespace(populated[1].Value)
             };
             if (string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.Value)) {
                 continue;
@@ -470,12 +470,12 @@ public static partial class HtmlCrawler {
                 continue;
             }
 
-            string text = NormalizeWhitespace(element.TextContent);
+            string text = HtmlTextUtility.NormalizeWhitespace(element.TextContent);
             if (string.IsNullOrWhiteSpace(text)) {
                 continue;
             }
 
-            string? title = NormalizeWhitespace(element.QuerySelector("strong, b, h1, h2, h3, h4, h5, h6, .title, .heading")?.TextContent);
+            string? title = HtmlTextUtility.NormalizeWhitespace(element.QuerySelector("strong, b, h1, h2, h3, h4, h5, h6, .title, .heading")?.TextContent);
             callouts.Add(new HtmlCrawlStructuredCallout {
                 Kind = DetectStructuredCalloutKind(element),
                 Title = title,
@@ -565,7 +565,7 @@ public static partial class HtmlCrawler {
 
     private static string GetStructuredActionLabel(IElement element) {
         string? inputValue = element.GetAttribute("value");
-        return NormalizeWhitespace(inputValue ?? element.TextContent);
+        return HtmlTextUtility.NormalizeWhitespace(inputValue ?? element.TextContent);
     }
 
     private static int ScoreStructuredPrimaryAction(IElement element, string label) {

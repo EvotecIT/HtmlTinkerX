@@ -15,6 +15,10 @@ HtmlTinkerX now uses OfficeIMO 4. Projects that also reference OfficeIMO package
 - Pages labelled `ISO-8859-1` or `US-ASCII` are read as Windows-1252, as browsers do, so typographic quotes and the euro sign are readable.
 - `ParseSyndicationItems` leaves `Url` empty when an RSS item has no link and its `guid` has `isPermaLink="false"`. Use `Id` to identify such an item.
 - `FormatHtml` and `OptimizeHtml` return markup with more than 256 nested elements unchanged and log a warning. Such markup used to end the process.
+- `FormatHtml`, `OptimizeHtml`, `OptimizeJavaScript` and `OptimizeCss` leave scripts and styles that nest too deeply unchanged and log a warning. Such code used to end the process.
+- `OptimizeJavaScript` and `Optimize-JavaScript` return a script with a syntax error unchanged, like `OptimizeCss` does. Part of the script used to be dropped.
+- Parsing a page with more than 25,000 `<pre>`, `<listing>` or empty end tags throws an `InvalidDataException`.
+- `ParseLinks` and `ConvertFrom-HtmlLink` resolve relative links against the page's own `<base href>`, as browsers do. Without a page URL, `/path` stays as it is on Linux and macOS instead of becoming `file:///path`.
 
 # Migrating to HtmlTinkerX 3.0
 

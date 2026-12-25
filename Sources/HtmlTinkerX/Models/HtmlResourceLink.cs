@@ -90,8 +90,9 @@ public sealed partial class HtmlResourceLink {
             throw new InvalidOperationException("No Source or Content available to save.");
         }
 
-        Uri srcUri = Uri.TryCreate(Source, UriKind.Absolute, out var abs)
-            ? abs
+        // Without a base URL, a path such as "/tmp/site.css" is a local file.
+        Uri srcUri = HtmlUriUtility.TryCreateAbsolute(Source, out Uri? abs) || (baseUri == null && Uri.TryCreate(Source, UriKind.Absolute, out abs))
+            ? abs!
             : baseUri != null
                 ? new Uri(baseUri, Source)
                 : new Uri(Source, UriKind.RelativeOrAbsolute);

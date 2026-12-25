@@ -72,7 +72,7 @@ public sealed class HtmlElementFingerprint {
     }
 
     internal static string HashText(IElement element) {
-        string text = HtmlDomExtraction.NormalizeWhitespace(element.TextContent);
+        string text = HtmlTextUtility.NormalizeWhitespace(element.TextContent);
         if (text.Length == 0) return string.Empty;
         if (text.Length > MaximumTextSample) text = text.Substring(0, MaximumTextSample);
         using SHA256 sha = SHA256.Create();

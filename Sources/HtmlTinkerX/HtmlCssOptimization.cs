@@ -9,10 +9,7 @@ namespace HtmlTinkerX;
 // Uses NUglify's own HTML parser so fragments and embedded CSS are inspected
 // using the same interpretation as the minifier.
 internal static class HtmlCssOptimization {
-    internal static string? Optimize(string html, HtmlSettings settings) {
-        var parser = new NUglify.Html.HtmlParser(html, settings: settings);
-        HtmlDocument document = parser.Parse();
-
+    internal static string? Optimize(HtmlDocument document, HtmlSettings settings) {
         var rawValues = new List<(HtmlRaw Node, CssMathProtection Protection)>();
         var attributes = new List<(HtmlAttribute Attribute, CssMathProtection Protection, bool EncodeAmpersands)>();
         foreach (var node in document.FindAllDescendants()) {

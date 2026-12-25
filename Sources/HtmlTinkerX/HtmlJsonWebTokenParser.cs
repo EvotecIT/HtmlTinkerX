@@ -114,8 +114,8 @@ public static class HtmlJsonWebTokenParser {
     private static string? PopulatePayload(HtmlJsonWebTokenSummary summary, JsonElement payload, bool includeSensitiveValues) {
         summary.Issuer = GetJsonString(payload, "iss");
         summary.Subject = GetClaimValue(payload, "sub", includeSensitiveValues, summary);
-        summary.TenantId = FirstNonEmpty(GetJsonString(payload, "tid"), GetJsonString(payload, "tenant"));
-        summary.ClientId = FirstNonEmpty(GetJsonString(payload, "azp"), GetJsonString(payload, "appid"), GetJsonString(payload, "client_id"), GetJsonString(payload, "aud"));
+        summary.TenantId = HtmlTextUtility.FirstNonEmptyTrimmed(GetJsonString(payload, "tid"), GetJsonString(payload, "tenant"));
+        summary.ClientId = HtmlTextUtility.FirstNonEmptyTrimmed(GetJsonString(payload, "azp"), GetJsonString(payload, "appid"), GetJsonString(payload, "client_id"), GetJsonString(payload, "aud"));
         if (!TryGetUnixTime(payload, "exp", out DateTimeOffset? expires, out string? errorMessage)) {
             return errorMessage;
         }
@@ -334,7 +334,4 @@ public static class HtmlJsonWebTokenParser {
     private static bool IsSensitiveClaimName(string name) =>
         SensitiveClaimNames.Contains(name, StringComparer.OrdinalIgnoreCase)
         || HtmlSensitiveValueRedactor.IsSensitiveName(name);
-
-    private static string FirstNonEmpty(params string[] values) =>
-        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 }

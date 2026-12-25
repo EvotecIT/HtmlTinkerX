@@ -32,7 +32,7 @@ public static class HtmlPageWorkbench {
         HtmlPageWorkbenchOptions effectiveOptions = options ?? new HtmlPageWorkbenchOptions();
         Uri? baseUri = effectiveOptions.BaseUri;
         IDocument staticDocument = await HtmlParser.ParseWithAngleSharpAsync(html, cancellationToken).ConfigureAwait(false);
-        Uri? staticEffectiveBaseUri = HtmlModernParserUtilities.GetEffectiveBaseUri(staticDocument, baseUri);
+        Uri? staticEffectiveBaseUri = HtmlUriUtility.GetBaseUri(staticDocument, baseUri);
         HtmlReadableTextResult staticReadableText = HtmlParserToText.ExtractReadableText(html);
         cancellationToken.ThrowIfCancellationRequested();
         string staticMarkdown = HtmlParserToMarkdown.ConvertToMarkdown(html, staticEffectiveBaseUri?.AbsoluteUri);
@@ -57,7 +57,7 @@ public static class HtmlPageWorkbench {
             : null;
         Uri? renderedEffectiveBaseUri = renderedDocument == null
             ? null
-            : HtmlModernParserUtilities.GetEffectiveBaseUri(renderedDocument, renderedBaseUri);
+            : HtmlUriUtility.GetBaseUri(renderedDocument, renderedBaseUri);
         IReadOnlyList<HtmlDataItem> renderedData = hasRenderedSnapshot
             ? NormalizeList(renderedSnapshot!.Data, () => HtmlParsingToolbox.SelectDataDocument(renderedDocument!, baseUri: renderedBaseUri))
             : Array.Empty<HtmlDataItem>();
@@ -109,10 +109,10 @@ public static class HtmlPageWorkbench {
 
         HtmlPageWorkbenchResult result = new() {
             SourceUrl = baseUri?.AbsoluteUri ?? string.Empty,
-            FinalUrl = FirstNonEmpty(renderedSnapshot?.FinalUrl, renderedSnapshot?.Url, baseUri?.AbsoluteUri),
+            FinalUrl = HtmlTextUtility.FirstNonEmpty(renderedSnapshot?.FinalUrl, renderedSnapshot?.Url, baseUri?.AbsoluteUri),
             EffectiveBaseUrl = (hasRenderedSnapshot ? renderedEffectiveBaseUri : staticEffectiveBaseUri)?.AbsoluteUri ?? string.Empty,
             AnalysisMode = hasRenderedSnapshot ? "RenderedSnapshot" : "Static",
-            Title = FirstNonEmpty(renderedSnapshot?.Title, readableText.Title, plan.Title),
+            Title = HtmlTextUtility.FirstNonEmpty(renderedSnapshot?.Title, readableText.Title, plan.Title),
             Html = effectiveOptions.IncludeHtml ? html : string.Empty,
             ReadableText = readableText,
             Markdown = markdown,
@@ -209,7 +209,7 @@ public static class HtmlPageWorkbench {
             return fallback;
         }
 
-        if (Uri.TryCreate(FirstNonEmpty(renderedSnapshot.FinalUrl, renderedSnapshot.Url), UriKind.Absolute, out Uri? uri)) {
+        if (Uri.TryCreate(HtmlTextUtility.FirstNonEmpty(renderedSnapshot.FinalUrl, renderedSnapshot.Url), UriKind.Absolute, out Uri? uri)) {
             return uri;
         }
 
@@ -246,7 +246,4 @@ public static class HtmlPageWorkbench {
         || comparison.StaticLinkCount != comparison.RenderedLinkCount
         || comparison.StaticFormCount != comparison.RenderedFormCount
         || comparison.StaticJsonLdCount != comparison.RenderedJsonLdCount;
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
 }

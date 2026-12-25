@@ -1,8 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Runtime.ExceptionServices;
-using System.Threading;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 
@@ -21,7 +19,6 @@ internal static class HtmlDocumentLoader {
     private const int MaximumRepeats = 25000;
     // Each repeat was measured to need 2 to 4 KB.
     private const int StackPerRepeat = 8192;
-    private const int BaseStack = 1024 * 1024;
     // AngleSharp stops nesting ordinary elements at about 512 levels, but not templates.
     private const int MaximumTemplateDepth = 256;
 
@@ -35,7 +32,7 @@ internal static class HtmlDocumentLoader {
 
         IHtmlDocument document = repeats <= MaximumOnCallingThread
             ? parser.ParseDocument(html)
-            : RunWithStack(() => parser.ParseDocument(html), BaseStack + repeats * StackPerRepeat);
+            : StackGuard.Run(() => parser.ParseDocument(html), StackGuard.BaseStack + repeats * StackPerRepeat);
         if (Count(html, "<template") > MaximumTemplateDepth) LimitTemplates(document);
         return document;
     }
@@ -54,22 +51,6 @@ internal static class HtmlDocumentLoader {
 
             level = level.SelectMany(static template => template.Content.QuerySelectorAll("template")).OfType<IHtmlTemplateElement>().ToArray();
         }
-    }
-
-    private static T RunWithStack<T>(Func<T> action, int stackSize) {
-        T result = default!;
-        ExceptionDispatchInfo? error = null;
-        Thread thread = new(() => {
-            try {
-                result = action();
-            } catch (Exception exception) {
-                error = ExceptionDispatchInfo.Capture(exception);
-            }
-        }, stackSize) { IsBackground = true };
-        thread.Start();
-        thread.Join();
-        error?.Throw();
-        return result;
     }
 
     private static int Count(string html, string text) {

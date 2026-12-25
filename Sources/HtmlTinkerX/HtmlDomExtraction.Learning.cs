@@ -76,7 +76,7 @@ public static partial class HtmlDomExtraction {
 
         using IDocument document = HtmlParser.ParseWithAngleSharp(html);
         HtmlDomIndex index = new(document);
-        Uri? effectiveBaseUri = GetEffectiveBaseUri(document, baseUri);
+        Uri? effectiveBaseUri = HtmlUriUtility.GetBaseUri(document, baseUri);
         Dictionary<string, List<ExampleMatch>>[] matches = examples
             .Select(example => example.ToDictionary(
                 static field => field.Key,
@@ -202,7 +202,7 @@ public static partial class HtmlDomExtraction {
     };
 
     private static string FormatExampleText(object value) =>
-        NormalizeWhitespace(value is Uri uri ? uri.OriginalString : (string)value);
+        HtmlTextUtility.NormalizeWhitespace(value is Uri uri ? uri.OriginalString : (string)value);
 
     private static List<ExampleMatch> FindTextMatches(HtmlDomIndex index, string text, Uri? baseUri) {
         foreach (StringComparison comparison in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase }) {
@@ -210,13 +210,13 @@ public static partial class HtmlDomExtraction {
             foreach (IElement element in GetLearnableElements(index)) {
                 if (index.GetText(element).Equals(text, comparison)) {
                     matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition()));
-                } else if (element.Children.Length > 0 && NormalizeWhitespace(GetOwnText(element)).Equals(text, comparison)) {
+                } else if (element.Children.Length > 0 && HtmlTextUtility.NormalizeWhitespace(GetOwnText(element)).Equals(text, comparison)) {
                     matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition(), "::text"));
                 }
 
                 foreach (IAttr attribute in GetLearnableAttributes(element)) {
                     bool isUrl = IsUriAttribute(attribute.Name);
-                    if (NormalizeWhitespace(attribute.Value).Equals(text, comparison)) {
+                    if (HtmlTextUtility.NormalizeWhitespace(attribute.Value).Equals(text, comparison)) {
                         matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition { Attribute = attribute.Name }));
                     } else if (isUrl && baseUri != null && ResolveUrl(attribute.Value, baseUri).Equals(text, comparison)) {
                         matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition { Attribute = attribute.Name, ResolveUrl = true }));
@@ -802,7 +802,7 @@ public static partial class HtmlDomExtraction {
         }
 
         if (expected is DateTime or DateTimeOffset) return actual is DateTimeOffset date && IsSameDate(expected, date);
-        return NormalizeWhitespace(actual.ToString()).Equals(FormatExampleText(expected), StringComparison.OrdinalIgnoreCase);
+        return HtmlTextUtility.NormalizeWhitespace(actual.ToString()).Equals(FormatExampleText(expected), StringComparison.OrdinalIgnoreCase);
     }
 
     private static object? ReadLearnedValue(HtmlDomIndex index, IElement item, HtmlDomFieldDefinition definition, string name, Uri? baseUri) {

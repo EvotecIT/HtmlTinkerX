@@ -321,15 +321,10 @@ public static class HtmlCssQueryParser {
 
     private static HtmlCssUrlReference CreateUrlReference(int index, string? selector, string property, string url, Uri? baseUri, string? context) {
         string? resolvedUrl = null;
-        bool isValid = Uri.TryCreate(url, UriKind.RelativeOrAbsolute, out Uri? parsed);
-        if (isValid) {
-            Uri resolved = parsed!.IsAbsoluteUri
-                ? parsed
-                : baseUri != null
-                    ? new Uri(baseUri, parsed)
-                    : parsed;
-            resolvedUrl = resolved.ToString();
-        }
+        // Stylesheets contain URLs such as "//" that cannot be combined with a base URL.
+        bool isValid = Uri.TryCreate(url, UriKind.RelativeOrAbsolute, out Uri? parsed)
+            && (parsed!.IsAbsoluteUri || baseUri == null || Uri.TryCreate(baseUri, parsed, out parsed));
+        if (isValid) resolvedUrl = parsed!.ToString();
 
         return new HtmlCssUrlReference {
             Index = index,
