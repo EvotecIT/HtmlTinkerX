@@ -484,7 +484,7 @@ Affected components: API, Batch</description>
     [Fact]
     public void SyndicationParsingRepairsOnlyTheBrokenElement() {
         const string xml = """
-<feed xmlns='http://www.w3.org/2005/Atom'><entry><title><![CDATA[<summary><b>x</summary> <entry>]]></title><!-- <summary><b> -->
+<?notice > <title> ?><feed xmlns='http://www.w3.org/2005/Atom'><entry><title><![CDATA[<summary><b>x</summary> <entry>]]></title><!-- <summary><b> -->
 <summary>one<br>two</summary><content type='xhtml'><div xmlns='http://www.w3.org/1999/xhtml'><p>Body</p></div></content></entry></feed>
 """;
 

@@ -124,4 +124,15 @@ public class HtmlParserFragmentTextTests {
         Assert.Equal(preserveLineBreaks ? "c\n  d" : "c d", HtmlParserToText.GetText(document.QuerySelector("pre")!.FirstChild!, preserveLineBreaks));
         Assert.Equal(before, document.DocumentElement.OuterHtml);
     }
+
+    [Fact]
+    public async System.Threading.Tasks.Task TextOfATreeBuiltInCodeDoesNotDependOnItsDepth() {
+        using AngleSharp.Dom.IDocument document = HtmlParser.ParseWithAngleSharp("<p>end</p>");
+        AngleSharp.Dom.IElement root = document.CreateElement("div");
+        AngleSharp.Dom.INode leaf = root;
+        for (int i = 0; i < 20000; i++) leaf = leaf.AppendChild(document.CreateElement("div"));
+        leaf.AppendChild(document.CreateTextNode("deep"));
+
+        Assert.Equal("deep", await System.Threading.Tasks.Task.Run(() => HtmlParserToText.GetText(root)));
+    }
 }
