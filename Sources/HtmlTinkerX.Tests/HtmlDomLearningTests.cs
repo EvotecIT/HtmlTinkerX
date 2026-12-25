@@ -230,6 +230,20 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_AcceptsDifferentCasingWhenASecondExampleFitsSeveralRecords() {
+        const string html = """
+            <p><b>A</b><i class="tag">red</i><i class="tag">oak</i></p>
+            <p><b>B</b><i class="tag">blue</i><i class="tag">ash</i></p>
+            <p><b>C</b><i class="tag">blue</i><i class="tag">ash</i></p>
+            """;
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html,
+            new[] { Example(("Name", "A"), ("Tags", new[] { "red", "oak" })), Example(("tags", new[] { "blue", "ash" })) });
+
+        Assert.Equal(new[] { "blue", "ash" }, (object?[])Extract(html, learned).Records[2].Values["Tags"]!);
+    }
+
+    [Fact]
     public void LearnFromExample_ReadsBothValuesOfAListThatShowsOneTwice() {
         const string html = "<p><b>A</b><i class='tag'>sale</i><i class='tag'>sale</i></p><p><b>B</b><i class='tag'>new</i><i class='tag'>oak</i></p>";
 

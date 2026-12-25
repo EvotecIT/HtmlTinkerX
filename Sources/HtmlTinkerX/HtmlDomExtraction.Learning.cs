@@ -58,7 +58,7 @@ public static partial class HtmlDomExtraction {
     /// <param name="html">HTML markup containing the example records.</param>
     /// <param name="examples">Example records. Every record must use field names from the first one.</param>
     /// <param name="baseUri">Optional page URL used to resolve and compare relative links.</param>
-    /// <param name="commandSource">Optional source context used to build the suggested command.</param>
+    /// <param name="commandSource">Optional source context used to build the suggested command. Its BaseUri is written to the command; baseUri is not added to it.</param>
     /// <returns>Learned selectors and field rules with their coverage.</returns>
     public static HtmlLearnedExtraction LearnFromExample(
         string html, IReadOnlyList<IReadOnlyDictionary<string, object?>> examples, Uri? baseUri = null,
@@ -519,7 +519,8 @@ public static partial class HtmlDomExtraction {
             exampleItems[example] = found.Length == 1 ? found[0] : found.FirstOrDefault(candidate => {
                 IElement[] known = exampleItems.Take(example).Concat(new[] { candidate }).ToArray();
                 IReadOnlyDictionary<string, object?>[] shown = examples.Take(example + 1).ToArray();
-                return examples[example].Keys.All(name =>
+                // Later examples can spell a field with different casing, so the names come from the first one.
+                return examples[0].Keys.Where(name => examples[example].Keys.Contains(name, StringComparer.OrdinalIgnoreCase)).All(name =>
                     FindBestRule(index, name, known, known, shown, matches[0][name], baseUri, siblingSteps, starts, GetItemQualifier(selector)) != null);
             }) ?? found[0];
         }
