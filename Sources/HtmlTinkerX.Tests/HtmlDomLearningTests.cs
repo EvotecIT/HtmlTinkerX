@@ -359,14 +359,26 @@ public class HtmlDomLearningTests {
         Assert.Equal(expected, Extract(html, learned).Records[1].Values["Version"]);
     }
 
-    [Fact]
-    public void LearnFromExample_ChoosesBetweenEqualDatesWithTheNextExample() {
-        const string html = "<p><b>A</b><i>Created 21 Dec 2026, updated 21 Dec 2026</i></p><p><b>B</b><i>Created 20 Dec 2026, updated 5 Jan 2027</i></p>";
+    [Theory]
+    [InlineData("{0}")]
+    [InlineData("<span>{0}</span>")]
+    public void LearnFromExample_ChoosesBetweenEqualDatesWithTheNextExample(string created) {
+        string html = $"<p><b>A</b><i>Created {string.Format(created, "21 Dec 2026")}, updated 21 Dec 2026</i></p>"
+            + $"<p><b>B</b><i>Created {string.Format(created, "20 Dec 2026")}, updated 5 Jan 2027</i></p>";
 
         HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, new[] {
             Example(("Name", "A"), ("Date", new DateTime(2026, 12, 21))), Example(("Name", "B"), ("Date", new DateTime(2027, 1, 5))) });
 
         Assert.Equal(new DateTime(2027, 1, 5), ((DateTimeOffset)Extract(html, learned).Records[1].Values["Date"]!).Date);
+    }
+
+    [Fact]
+    public void LearnFromExample_FindsTheLabelAfterAnotherSeparator() {
+        const string html = "<p><b>A</b><i>Version: 1.4 | MIT</i></p><p><b>B</b><i>By: bob \u2022 Version: 2.0 | Apache</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Version", "1.4")));
+
+        Assert.Equal("2.0", Extract(html, learned).Records[1].Values["Version"]);
     }
 
     [Fact]

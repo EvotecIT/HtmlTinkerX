@@ -273,7 +273,7 @@ public static partial class HtmlDomExtraction {
         if (label.Length + rest.Length > MaximumContextLength || (!label.Any(char.IsLetter) && !rest.Any(char.IsLetter))) return null;
         // Only the separators around the example end the value, because others can be part of it, as in "North \u2013 South | Paperback".
         string separators = (start == 0 ? string.Empty : before[start - 1].ToString()) + (end < 0 ? string.Empty : after[end].ToString());
-        return $@"(?:^|[{separators}])\s*{Regex.Escape(label)}([^{separators}]+?){Regex.Escape(rest)}\s*(?:$|[{separators}])";
+        return $@"(?:^|[{string.Concat(TextSeparators)}])\s*{Regex.Escape(label)}([^{separators}]+?){Regex.Escape(rest)}\s*(?:$|[{separators}])";
     }
 
     private static List<ExampleMatch> FindNumberMatches(HtmlDomIndex index, object value) {
@@ -354,9 +354,10 @@ public static partial class HtmlDomExtraction {
             }
 
             string content = index.GetText(element);
-            // A parent repeats its child's text, so the innermost element is the one worth learning.
+            // A parent repeats its child's text, so the innermost element is the one worth learning, unless the date is also outside it.
             if (content.Length <= MaximumNumberTextLength
-                && !element.Children.Any(child => DateCultures.Any(culture => FindDatePositions(index.GetText(child), culture, value).Any()))) {
+                && (element.Children.Length == 0 || DateCultures.Any(culture => FindDatePositions(content, culture, value).Count()
+                    > element.Children.Sum(child => FindDatePositions(index.GetText(child), culture, value).Count())))) {
                 AddDateMatches(matches, element, content, value);
             }
         }
