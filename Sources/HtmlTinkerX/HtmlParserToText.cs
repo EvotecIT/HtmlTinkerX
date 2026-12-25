@@ -37,9 +37,10 @@ public static class HtmlParserToText {
         }
         NUglify.Html.HtmlToTextOptions options = preserveStructure
             ? NUglify.Html.HtmlToTextOptions.KeepStructure : NUglify.Html.HtmlToTextOptions.None;
-        var result = HasDocumentSectionTag(html)
-            ? NUglify.Uglify.HtmlToText(html, options)
-            : ConvertMarkupWithoutDocumentSectionsToText(html, options);
+        // The tokenizer ends the text at a null character. HTML ignores them.
+        if (html.IndexOf('\0') >= 0) html = html.Replace("\0", string.Empty);
+        if (HtmlNesting.IsTooDeep(html)) return ConvertFragmentToText(html, preserveStructure);
+        NUglify.UglifyResult result = ConvertMarkupToText(html, HasDocumentSectionTag(html), options);
         if (result.HasErrors) {
             string errors = string.Join(", ", result.Errors.Select(e => e.ToString()));
             LoggingMessages.Logger.WriteWarning($"Convert-HTMLToText -Errors: {errors}");
@@ -50,6 +51,10 @@ public static class HtmlParserToText {
     // Only start tags the HTML tokenizer reads as markup count. Tag-like text in comments, attribute values,
     // script, style and other raw-text elements is not a document section.
     private static bool HasDocumentSectionTag(string html) {
+        // Most fragments contain none of these names, and most documents start with one, so neither needs a tokenizer.
+        if (!ContainsDocumentSectionName(html, 0)) return false;
+        int start = SkipDocumentProlog(html);
+        if (IsDocumentSectionName(html, start)) return true;
         bool found = false;
         var options = new AngleSharp.Html.Parser.HtmlParserOptions {
             OnToken = (token, _) => {
@@ -65,13 +70,46 @@ public static class HtmlParserToText {
         return found;
     }
 
+    private static readonly string[] DocumentSectionTags = { "<html", "<head", "<body" };
+
+    private static bool IsDocumentSectionName(string html, int position) =>
+        DocumentSectionTags.Any(tag => string.Compare(html, position, tag, 0, tag.Length, StringComparison.OrdinalIgnoreCase) == 0
+            && (position + tag.Length == html.Length || html[position + tag.Length] is '>' or '/' or ' ' or '\t' or '\r' or '\n' or '\f'));
+
+    private static bool ContainsDocumentSectionName(string html, int position) {
+        for (position = html.IndexOf('<', position); position >= 0; position = html.IndexOf('<', position + 1)) {
+            if (IsDocumentSectionName(html, position)) return true;
+        }
+
+        return false;
+    }
+
+    // Skips the byte order mark, whitespace, comments and the doctype before the first element.
+    private static int SkipDocumentProlog(string html) {
+        int position = 0;
+        while (position < html.Length) {
+            if (char.IsWhiteSpace(html[position]) || html[position] == '\uFEFF') {
+                position++;
+                continue;
+            }
+
+            string? end = string.CompareOrdinal(html, position, "<!--", 0, 4) == 0 ? "-->"
+                : string.CompareOrdinal(html, position, "<!", 0, 2) == 0 ? ">" : null;
+            int found = end == null ? -1 : html.IndexOf(end, position + 2, StringComparison.Ordinal);
+            if (found < 0) break;
+            position = found + end!.Length;
+        }
+
+        return position;
+    }
+
     // NUglify's document parser opens an implicit head for leading script, style, title, meta or link
     // elements and never leaves it, so all following content is dropped from the text. Markup without
     // html, head or body tags is parsed as a fragment instead, with the same settings NUglify uses for
     // HtmlToText. A leading title is document metadata, not content, so it stays out of the text.
-    private static NUglify.UglifyResult ConvertMarkupWithoutDocumentSectionsToText(string html, NUglify.Html.HtmlToTextOptions options) {
+    private static NUglify.UglifyResult ConvertMarkupToText(string html, bool isDocument, NUglify.Html.HtmlToTextOptions options) {
         var settings = new NUglify.Html.HtmlSettings {
-            IsFragmentOnly = true,
+            IsFragmentOnly = !isDocument,
             RemoveOptionalTags = false,
             RemoveEmptyAttributes = false,
             RemoveAttributeQuotes = false,
@@ -86,9 +124,21 @@ public static class HtmlParserToText {
         var parser = new NUglify.Html.HtmlParser(html, null, settings);
         NUglify.Html.HtmlDocument document = parser.Parse();
         List<NUglify.UglifyError> errors = new(parser.Errors);
-        foreach (NUglify.Html.HtmlNode node in document.Children.ToArray()) {
+        foreach (NUglify.Html.HtmlNode node in isDocument ? Array.Empty<NUglify.Html.HtmlNode>() : document.Children.ToArray()) {
             if (node is NUglify.Html.HtmlElement element && string.Equals(element.Name, "title", StringComparison.OrdinalIgnoreCase)) {
                 node.Remove();
+            }
+        }
+
+        if (options == NUglify.Html.HtmlToTextOptions.None) {
+            // Without line breaks in the output, the words around a br would be joined.
+            foreach (NUglify.Html.HtmlElement lineBreak in document.FindAllDescendants().OfType<NUglify.Html.HtmlElement>()
+                .Where(static element => string.Equals(element.Name, "br", StringComparison.OrdinalIgnoreCase)).ToArray()) {
+                // A space at the edge of a line break is removed, but one inside an inline element is kept.
+                lineBreak.Name = "span";
+                lineBreak.Descriptor = null;
+                lineBreak.Kind = NUglify.Html.ElementKind.OpeningClosing;
+                lineBreak.AppendChild(new NUglify.Html.HtmlText { Slice = new NUglify.Helpers.StringSlice(" ") });
             }
         }
 
@@ -158,35 +208,45 @@ public static class HtmlParserToText {
         }
 
         using IDocument document = HtmlParser.ParseWithAngleSharp(html);
-        foreach (IElement element in document.QuerySelectorAll(NonTextContentSelector)) {
-            element.Remove();
-        }
-
-        if (preserveLineBreaks) {
-            if (document.Body == null) {
-                return string.Empty;
-            }
-
-            var writer = new LineTextWriter();
-            writer.WriteChildren(document.Body);
-            return writer.ToString();
-        }
-
-        // Block boundaries are whitespace in text. Inline elements keep the exact adjacency of their text nodes.
-        foreach (IElement element in document.QuerySelectorAll(BlockBoundarySelector)) {
-            element.Parent?.InsertBefore(document.CreateTextNode(" "), element);
-            element.Parent?.InsertBefore(document.CreateTextNode(" "), element.NextSibling);
-        }
-
-        return NormalizeWhitespace(document.Body?.TextContent);
+        return document.Body == null ? string.Empty : GetText(document.Body, preserveLineBreaks);
     }
 
-    private const string NonTextContentSelector = "script,style,template,noscript,iframe,object,embed,svg,math,audio,video,canvas,applet";
+    /// <summary>
+    /// Reads the text of an element that is already parsed, without turning it back into HTML and parsing it again.
+    /// The document is not changed.
+    /// </summary>
+    /// <param name="node">Element, fragment or document to read. Its own text is returned, not its following siblings.</param>
+    /// <param name="preserveLineBreaks">
+    /// True to end a line at <c>&lt;br&gt;</c> and at block elements such as paragraphs, list items, headings and table rows.
+    /// False to use one space instead.
+    /// </param>
+    /// <returns>The same text as <see cref="ConvertFragmentToText(string, bool)"/> returns for the element's inner HTML.</returns>
+    /// <exception cref="ArgumentNullException">The node is null.</exception>
+    /// <example>
+    /// <code>
+    /// using IDocument document = HtmlParser.ParseWithAngleSharp(html);
+    /// string text = HtmlParserToText.GetText(document.QuerySelector("article")!);
+    /// </code>
+    /// </example>
+    public static string GetText(INode node, bool preserveLineBreaks = false) {
+        if (node == null) {
+            throw new ArgumentNullException(nameof(node));
+        }
 
-    private const string BlockBoundarySelector =
-        "address,article,aside,blockquote,br,caption,center,dd,details,dialog,dir,div,dl,dt,fieldset,figcaption,figure,footer,form," +
-        "h1,h2,h3,h4,h5,h6,header,hgroup,hr,legend,li,listing,main,menu,nav,ol,optgroup,option,p,plaintext,pre,search,section," +
-        "summary,table,tbody,td,tfoot,th,thead,tr,ul,xmp";
+        if (node is IDocument owner) {
+            if (owner.Body == null) return string.Empty;
+            node = owner.Body;
+        }
+
+        if (node is ICharacterData data) return data is IText ? NormalizeWhitespace(data.Data) : string.Empty;
+        var writer = new TextWriter(preserveLineBreaks);
+        writer.WriteChildren(node);
+        return writer.ToString();
+    }
+
+    private static readonly HashSet<string> NonTextElements = new(StringComparer.OrdinalIgnoreCase) {
+        "script", "style", "template", "noscript", "iframe", "object", "embed", "svg", "math", "audio", "video", "canvas", "applet"
+    };
 
     private static readonly HashSet<string> LineBlockElements = new(StringComparer.OrdinalIgnoreCase) {
         "address", "article", "aside", "blockquote", "caption", "center", "dd", "details", "dialog", "dir", "div", "dl", "dt",
@@ -200,20 +260,24 @@ public static class HtmlParserToText {
     };
 
     /// <summary>
-    /// Writes text with line boundaries. Breaks requested by markup (block edges and br) take precedence over newlines
+    /// Writes text with line boundaries, or with one space at every boundary. Breaks requested by markup (block edges and br) take precedence over newlines
     /// in the whitespace between the same two pieces of text, which are treated as source formatting.
     /// </summary>
-    private sealed class LineTextWriter {
+    private sealed class TextWriter {
         private readonly StringBuilder _builder = new();
         private readonly StringBuilder _pendingIndent = new();
         private bool _hasText;
         private bool _pendingSpace;
         private int _markupBreaks;
         private int _textBreaks;
+        private readonly bool _lines;
+
+        public TextWriter(bool lines) => _lines = lines;
 
         public void WriteChildren(INode parent) {
+            bool preformatted = parent is IElement element && PreformattedElements.Contains(element.LocalName);
             foreach (INode child in parent.ChildNodes) {
-                WriteNode(child, preformatted: false);
+                WriteNode(child, preformatted);
             }
         }
 
@@ -228,7 +292,12 @@ public static class HtmlParserToText {
             }
 
             string name = element.LocalName;
+            if (NonTextElements.Contains(name)) {
+                return;
+            }
+
             if (string.Equals(name, "br", StringComparison.OrdinalIgnoreCase)) {
+                _pendingSpace |= !_lines;
                 _markupBreaks++;
                 _pendingIndent.Length = 0;
                 return;
@@ -255,6 +324,7 @@ public static class HtmlParserToText {
         }
 
         private void BlockBoundary() {
+            _pendingSpace |= !_lines;
             _markupBreaks = Math.Max(_markupBreaks, 1);
             _pendingIndent.Length = 0;
         }
@@ -262,7 +332,10 @@ public static class HtmlParserToText {
         private void WriteText(string data, bool preformatted) {
             for (int i = 0; i < data.Length; i++) {
                 char c = data[i];
-                if (c == '\r' || c == '\n') {
+                if (!_lines) {
+                    if (char.IsWhiteSpace(c)) _pendingSpace = true;
+                    else Append(c);
+                } else if (c == '\r' || c == '\n') {
                     if (c == '\r' && i + 1 < data.Length && data[i + 1] == '\n') {
                         i++;
                     }
@@ -283,7 +356,7 @@ public static class HtmlParserToText {
 
         private void Append(char c) {
             if (_hasText) {
-                int breaks = Math.Min(_markupBreaks > 0 ? _markupBreaks : _textBreaks, 2);
+                int breaks = !_lines ? 0 : Math.Min(_markupBreaks > 0 ? _markupBreaks : _textBreaks, 2);
                 if (breaks > 0) {
                     TrimTrailingSpaces();
                     _builder.Append('\n', breaks);

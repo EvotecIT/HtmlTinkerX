@@ -215,23 +215,24 @@ public static class HtmlUtilities {
 
         if (!string.IsNullOrWhiteSpace(charset)) {
             try {
-                var encoding = GetEncodingWithCodePagesFallback(charset!.Trim().Trim('"').Trim('\''));
+                System.Text.Encoding encoding = GetHtmlEncoding(charset!.Trim().Trim('"').Trim('\''));
                 return encoding.GetString(bytes);
             } catch (Exception exception) when (exception is ArgumentException || exception is NotSupportedException) {
                 // An unsupported transport label falls through to HTML detection.
             }
         }
 
-        // Try to detect encoding from HTML meta tag
-        var asciiContent = System.Text.Encoding.ASCII.GetString(bytes);
-        Match metaMatch = MetaCharsetRegex.Match(asciiContent);
+        // Browsers look for the declaration in the first 1,024 bytes; some pages put long comments or scripts before it.
+        string head = System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, MaximumMetaCharsetOffset));
+        Match metaMatch = MetaCharsetRegex.Match(head);
 
         if (metaMatch.Success) {
             try {
-                var encoding = GetEncodingWithCodePagesFallback(metaMatch.Groups["charset"].Value);
-                return encoding.GetString(bytes);
-            } catch {
-                // If the detected encoding is not supported, fall through to UTF-8
+                System.Text.Encoding encoding = GetHtmlEncoding(metaMatch.Groups["charset"].Value.TrimEnd('/', ';'));
+                // The declaration was readable as ASCII, so the page cannot be UTF-16 or UTF-32. HTML reads it as UTF-8.
+                if (encoding.CodePage is not (1200 or 1201 or 12000 or 12001)) return encoding.GetString(bytes);
+            } catch (Exception exception) when (exception is ArgumentException || exception is NotSupportedException) {
+                // An unsupported label falls through to UTF-8.
             }
         }
 
@@ -239,11 +240,34 @@ public static class HtmlUtilities {
         return System.Text.Encoding.UTF8.GetString(bytes);
     }
 
+    private const int MaximumMetaCharsetOffset = 65536;
+
+    // Pages labelled ISO-8859-1 or US-ASCII are read as Windows-1252, as browsers do. Otherwise typographic quotes, dashes
+    // and the euro sign become control characters.
+    private static System.Text.Encoding GetHtmlEncoding(string charset) {
+        System.Text.Encoding encoding = GetEncodingWithCodePagesFallback(charset);
+        return encoding.CodePage is 28591 or 20127 ? GetEncodingWithCodePagesFallback("windows-1252") : encoding;
+    }
+
+    /// <summary>
+    /// Reads a response body of any type into memory, up to a limit. The limit applies to the bytes received, so it holds
+    /// when the server sends no length or a wrong one.
+    /// </summary>
+    /// <param name="response">Response whose headers have been read. The caller disposes it.</param>
+    /// <param name="maximumBytes">Largest body to accept, in bytes.</param>
+    /// <param name="cancellationToken">Stops the read. Use <see cref="CreateRequestTimeoutTokenSource"/> to include the client's timeout.</param>
+    /// <returns>The complete body.</returns>
+    /// <exception cref="ArgumentNullException">The response is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is zero or negative.</exception>
+    /// <exception cref="InvalidDataException">The body is larger than the limit.</exception>
+    public static Task<byte[]> ReadResponseBytesAsync(HttpResponseMessage response, int maximumBytes, CancellationToken cancellationToken = default) =>
+        ReadResponseBytesAsync(response ?? throw new ArgumentNullException(nameof(response)), maximumBytes, cancellationToken, null);
+
     internal static async Task<byte[]> ReadResponseBytesAsync(
         HttpResponseMessage response,
         int maximumBytes,
         CancellationToken cancellationToken,
-        HtmlCrawlResponseBudget? responseBudget = null) {
+        HtmlCrawlResponseBudget? responseBudget) {
         if (maximumBytes <= 0) {
             throw new ArgumentOutOfRangeException(nameof(maximumBytes), maximumBytes, "Maximum response bytes must be greater than zero.");
         }
@@ -258,9 +282,11 @@ public static class HtmlUtilities {
 
     private static async Task<byte[]> ReadBoundedContentAsync(HttpContent content, int maximumBytes, CancellationToken cancellationToken, HtmlCrawlResponseBudget? responseBudget = null) {
         using Stream stream = await content.ReadAsStreamAsync().ConfigureAwait(false);
-        using MemoryStream buffer = new(Math.Min(maximumBytes, 81920));
+        // A declared length avoids growing and copying the buffer. It is not trusted with more than a few megabytes.
+        long capacity = Math.Min(content.Headers.ContentLength ?? 81920, 4 * 1024 * 1024);
+        using MemoryStream buffer = new((int)Math.Min(maximumBytes, Math.Max(capacity, 0)));
         await CopyBoundedStreamAsync(stream, buffer, maximumBytes, cancellationToken, responseBudget).ConfigureAwait(false);
-        return buffer.ToArray();
+        return buffer.Length == buffer.Capacity ? buffer.GetBuffer() : buffer.ToArray();
     }
 
     internal static async Task DownloadToFileAsync(

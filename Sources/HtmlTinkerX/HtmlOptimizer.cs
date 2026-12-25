@@ -126,6 +126,11 @@ public static class HtmlOptimizer {
             throw new ArgumentNullException(nameof(settings));
         }
 
+        if (HtmlNesting.IsTooDeep(html)) {
+            LoggingMessages.Logger.WriteWarning($"Optimize-HTML -The markup nests more than {HtmlNesting.MaximumDepth} elements and is returned unchanged.");
+            return html;
+        }
+
         HtmlSettings effectiveSettings = CloneHtmlSettings(settings);
 
         bool hasMotw =

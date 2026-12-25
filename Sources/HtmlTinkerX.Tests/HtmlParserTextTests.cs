@@ -42,4 +42,35 @@ public class HtmlParserTextTests {
         Assert.Equal(expected, HtmlParserToText.ConvertToText(html).Trim());
         Assert.Equal(expected, HtmlParserToText.ConvertToText(html, preserveStructure: true).Trim());
     }
+
+    [Theory]
+    [InlineData("a<br>b", "a b")]
+    [InlineData("<html><body><a>x</a><br/><a>y</a></body></html>", "x y")]
+    [InlineData("a\0b<p>c</p>", "abc")]
+    public void LineBreaksSeparateWordsAndNullCharactersDoNotEndTheText(string html, string expected) {
+        Assert.Equal(expected, HtmlParserToText.ConvertToText(html).Trim());
+    }
+
+    [Theory]
+    [InlineData("div")]
+    [InlineData("custom-element")]
+    [InlineData("p><span")]
+    [InlineData("div></b")]
+    public async System.Threading.Tasks.Task DeeplyNestedMarkupDoesNotOverflowTheStack(string tag) {
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<" + tag + ">", 20000)) + "deep";
+
+        // Thread-pool threads have the smallest stack. An overflow would end the test process.
+        await System.Threading.Tasks.Task.Run(() => {
+            Assert.Equal("deep", HtmlParserToText.ConvertToText(html).Trim());
+            Assert.Equal(html, HtmlFormatter.FormatHtml(html));
+            Assert.Equal(html, HtmlOptimizer.OptimizeHtml(html, HtmlOptimizer.CreateDefaultHtmlSettings()));
+        });
+    }
+
+    [Fact]
+    public void LongFlatMarkupIsNotTakenForDeepNesting() {
+        string html = string.Concat(System.Linq.Enumerable.Repeat("<p>a<br><img src=\"a>b\"><li>b<!-- <div> --><script>'<div>'</script>", 1000));
+
+        Assert.False(HtmlNesting.IsTooDeep(html));
+    }
 }

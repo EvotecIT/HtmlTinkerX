@@ -9,8 +9,8 @@ namespace HtmlTinkerX;
 /// </summary>
 /// <remarks>
 /// ISO 8601 and RFC 822/1123 forms are tried first, then these InvariantCulture formats:
-/// <c>dd-MMM-yyyy</c>, <c>d-MMM-yyyy</c>, <c>MMM-yyyy</c>, <c>MMMM yyyy</c>, <c>MM/dd/yyyy</c>, <c>MMMM d, yyyy</c> and <c>d MMMM yyyy</c>.
-/// Values without an offset are read as UTC. RFC 822 zone names (GMT, UT, UTC, EST, PDT and the other US zones) are understood,
+/// <c>dd-MMM-yyyy</c>, <c>d-MMM-yyyy</c>, <c>MMM-yyyy</c>, <c>MMMM yyyy</c>, <c>MM/dd/yyyy</c>, <c>MMMM d, yyyy</c>, <c>MMM d, yyyy</c> and <c>d MMMM yyyy</c>.
+/// Values without an offset are read as UTC. RFC 822 zone names (GMT, UT, UTC, EST, PDT and the other US zones) and European ones (WET, BST, CET, EET and their summer forms) are understood,
 /// and a leading weekday is ignored, so a feed that names the wrong weekday still parses.
 /// </remarks>
 public static class HtmlDateParser {
@@ -43,6 +43,7 @@ public static class HtmlDateParser {
         "d-MMM-yyyy",
         "MM/dd/yyyy",
         "MMMM d, yyyy",
+        "MMM d, yyyy",
         "d MMMM yyyy"
     };
 
@@ -53,7 +54,8 @@ public static class HtmlDateParser {
 
     private static readonly Regex LeadingWeekday = new(@"^[A-Za-z]{3,9}\.?,?\s+(?=\d)", RegexOptions.CultureInvariant);
     private static readonly Regex CompactOffset = new(@"\s([+-])(\d{2})(\d{2})$", RegexOptions.CultureInvariant);
-    private static readonly Regex ZoneName = new(@"\s([A-Za-z]{1,3})$", RegexOptions.CultureInvariant);
+    private static readonly Regex FourLetterSeptember = new(@"\bSept\b\.?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex ZoneName = new(@"\s([A-Za-z]{1,4})$", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// Parses <paramref name="value"/> with the supported formats.
@@ -77,6 +79,8 @@ public static class HtmlDateParser {
         if (text.Length == 0 || text.Length > MaximumLength) {
             return false;
         }
+
+        text = FourLetterSeptember.Replace(text, "Sep");
 
         if (TryExact(text, IsoDayFormats, out result)) {
             precision = HtmlDatePrecision.Day;
@@ -131,7 +135,17 @@ public static class HtmlDateParser {
             case "UT":
             case "UTC":
             case "GMT":
+            case "WET":
                 return "+00:00";
+            case "BST":
+            case "CET":
+            case "WEST":
+                return "+01:00";
+            case "CEST":
+            case "EET":
+                return "+02:00";
+            case "EEST":
+                return "+03:00";
             case "EDT":
                 return "-04:00";
             case "EST":

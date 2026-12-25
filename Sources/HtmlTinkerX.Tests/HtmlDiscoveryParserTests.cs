@@ -456,4 +456,65 @@ Affected components: API, Batch</description>
 """;
         Assert.Throws<System.Xml.XmlException>(() => HtmlDiscoveryParser.ParseSyndicationItems(internalEntity));
     }
+
+    [Theory]
+    [InlineData("\uFEFF\n <?xml version='1.0'?><rss><channel><item><title>A</title><link>https://e.example/a</link></item></channel></rss>", "A", "https://e.example/a")]
+    [InlineData("<rss><channel><item><title>R&D &amp; more</title><link>https://e.example/a?x=1&y=2</link></item></channel></rss>", "R&D & more", "https://e.example/a?x=1&y=2")]
+    [InlineData("<rss><channel><item><title>Caf&eacute;&nbsp;1&#x1F;\u0001</title><link>https://e.example/a</link></item></channel></rss>", "Caf\u00e9\u00a01", "https://e.example/a")]
+    [InlineData("<rss><channel><item><title>A</title><link>https://e.example/a</link><media:thumbnail url='t.png'/></item></channel></rss>", "A", "https://e.example/a")]
+    [InlineData("<rss><channel><item><title><![CDATA[a & b]]></title><link>https://e.example/a</link></item></channel></rss>\n<script>x()</script>", "a & b", "https://e.example/a")]
+    [InlineData("<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>A & B</title><link href='https://e.example/a'/></entry></feed>", "A & B", "https://e.example/a")]
+    public void SyndicationParsingRepairsMistakesThatDoNotLoseContent(string xml, string title, string url) {
+        HtmlSyndicationItem item = Assert.Single(HtmlDiscoveryParser.ParseSyndicationItems(xml));
+
+        Assert.Equal(title, item.Title);
+        Assert.Equal(url, item.Url);
+    }
+
+    [Fact]
+    public void SyndicationParsingKeepsUnescapedHtmlAsTheDescription() {
+        const string xml = "<rss><channel><description>All</description><item><description><p>Fish &amp; chips<br>today</description><dc:date>2026-05-02</dc:date></item></channel></rss>";
+
+        HtmlSyndicationItem item = Assert.Single(HtmlDiscoveryParser.ParseSyndicationItems(xml));
+
+        Assert.Equal("<p>Fish &amp; chips<br>today", item.Summary);
+        Assert.Equal(new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.Zero), item.Published);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html><body>Sign in & continue</body></html>")]
+    [InlineData("<rss><channel><item><title>A</title></item><item><title>B & C")]
+    [InlineData("<rss><channel><item><title>A</title></channel></rss>")]
+    public void SyndicationParsingStillRejectsCutOffOrOtherDocuments(string xml) {
+        Assert.Throws<System.Xml.XmlException>(() => HtmlDiscoveryParser.ParseSyndicationFeed(xml));
+    }
+
+    [Fact]
+    public void SyndicationLinksComeOnlyFromPermalinksAndFollowXmlBase() {
+        Uri page = new("https://site.example/feed/");
+        const string rss = "<rss><channel><item><guid isPermaLink='false'>abc-1</guid></item><item><guid>https://site.example/b</guid></item></channel></rss>";
+        const string atom = "<feed xmlns='http://www.w3.org/2005/Atom' xml:base='https://blog.example/'><entry xml:base='2026/'><link href='post'/></entry></feed>";
+
+        IReadOnlyList<HtmlSyndicationItem> items = HtmlDiscoveryParser.ParseSyndicationItems(rss, page);
+
+        Assert.Equal(new[] { string.Empty, "https://site.example/b" }, items.Select(static item => item.Url));
+        Assert.Equal("abc-1", items[0].Id);
+        Assert.Equal("https://blog.example/2026/post", Assert.Single(HtmlDiscoveryParser.ParseSyndicationItems(atom, page)).Url);
+    }
+
+    [Theory]
+    [InlineData("<urlset><url><loc>https://e.example/a?x=1&y=2</loc></url><url><loc>https://e.example/b</loc></url></urlset>")]
+    [InlineData("\uFEFFhttps://e.example/a?x=1&y=2\r\nnot a url\r\nhttps://e.example/b\r\n")]
+    public void SitemapParsingReadsLoneAmpersandsAndPlainText(string sitemap) {
+        Assert.Equal(new[] { "https://e.example/a?x=1&y=2", "https://e.example/b" }, HtmlDiscoveryParser.ParseSitemapUrls(sitemap));
+    }
+
+    [Fact]
+    public void LinksInOneParagraphShareItsTextAndSkipScripts() {
+        const string html = "<p>See <a href='/a'>one</a><script>track()</script> and <a href='/b'>two</a>.</p>";
+
+        Assert.All(HtmlDiscoveryParser.ParseLinks(html), static link => Assert.Equal("See one and two.", link.Context));
+        Assert.All(HtmlDiscoveryParser.ParseLinks(html, maxContextLength: 7), static link => Assert.Equal("See one", link.Context));
+    }
 }
