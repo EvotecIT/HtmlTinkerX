@@ -348,13 +348,15 @@ public class HtmlDomLearningTests {
         Assert.Equal(new[] { 4, 25, 5 }, Extract(html, learned).Records.Select(static record => ((DateTimeOffset)record.Values["Date"]!).Day));
     }
 
-    [Fact]
-    public void LearnFromExample_ReadsOnlyTheLabelledValueWhenAnotherOneFollows() {
-        const string html = "<p><b>A</b><i>Version: 1.4 | MIT</i></p><p><b>B</b><i>Version: 2.0 | beta | MIT</i></p>";
+    [Theory]
+    [InlineData("2.0 | beta", "2.0")]
+    [InlineData("2.0 \u2013 beta", "2.0 \u2013 beta")]
+    public void LearnFromExample_EndsALabelledValueAtTheSeparatorOfTheExample(string text, string expected) {
+        string html = $"<p><b>A</b><i>Version: 1.4 | MIT</i></p><p><b>B</b><i>Version: {text} | MIT</i></p>";
 
         HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Version", "1.4")));
 
-        Assert.Equal("2.0", Extract(html, learned).Records[1].Values["Version"]);
+        Assert.Equal(expected, Extract(html, learned).Records[1].Values["Version"]);
     }
 
     [Fact]

@@ -271,8 +271,9 @@ public static partial class HtmlDomExtraction {
         string label = before.Substring(start).TrimStart();
         string rest = (end < 0 ? after : after.Substring(0, end)).TrimEnd();
         if (label.Length + rest.Length > MaximumContextLength || (!label.Any(char.IsLetter) && !rest.Any(char.IsLetter))) return null;
-        string separators = "[" + string.Concat(TextSeparators) + "]";
-        return $@"(?:^|{separators})\s*{Regex.Escape(label)}([^{string.Concat(TextSeparators)}]+?){Regex.Escape(rest)}\s*(?:$|{separators})";
+        // Only the separators around the example end the value, because others can be part of it, as in "North \u2013 South | Paperback".
+        string separators = (start == 0 ? string.Empty : before[start - 1].ToString()) + (end < 0 ? string.Empty : after[end].ToString());
+        return $@"(?:^|[{separators}])\s*{Regex.Escape(label)}([^{separators}]+?){Regex.Escape(rest)}\s*(?:$|[{separators}])";
     }
 
     private static List<ExampleMatch> FindNumberMatches(HtmlDomIndex index, object value) {
