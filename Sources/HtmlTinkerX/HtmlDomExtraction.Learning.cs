@@ -21,7 +21,7 @@ public static partial class HtmlDomExtraction {
     private static readonly string[] NumberCultures = { string.Empty, "de-DE", "pl-PL", "de-CH" };
     // A complete date with a four-digit year: 2026-12-21, 21.12.2026, 21 December 2026 or Dec 21, 2026, with or without a time.
     private const string DatePattern =
-        @"(?<![\p{L}\d./-])(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\.? \p{L}{3,12},? \d{4}|\p{L}{3,12} \d{1,2},? \d{4})(?!\d)(?:,?[T ]\d{1,2}:\d{2}(?::\d{2})?(?: ?[AaPp][Mm])?)?";
+        @"(?<![\p{L}\d./-])(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\.? \p{L}{3,12},? \d{4}|\p{L}{3,12} \d{1,2},? \d{4})(?!\d)(?:,?[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?: ?[AaPp][Mm])?(?: ?(?:Z|GMT|[+-]\d{2}:?\d{2})(?![\p{L}\d]))?)?";
     // Month first, day first, and month names in the languages whose numbers are recognised.
     private static readonly string[] DateCultures = { string.Empty, "en-GB", "de-DE", "pl-PL", "fr-FR" };
     private const int MaximumSkippedDates = 2;
@@ -364,17 +364,18 @@ public static partial class HtmlDomExtraction {
 
     // Finds "Last updated: 12/21/2026" and dates that are not written in the invariant order.
     private static void AddDateMatches(List<ExampleMatch> matches, IElement element, string text, object value) {
+        DateTime date = value is DateTimeOffset offset ? offset.Date : (DateTime)value;
+        HashSet<int> positions = new();
         foreach (string culture in DateCultures) {
             int skipped = FindDatePosition(text, culture, value);
-            if (skipped < 0) continue;
+            // Another culture is worth trying when it finds the date elsewhere in the text, or when the example leaves the
+            // order open, as 04/04/2026 does. The other examples and records then decide.
+            if (skipped < 0 || (!positions.Add(skipped) && date.Day != date.Month)) continue;
             matches.Add(new ExampleMatch(element, new HtmlDomFieldDefinition {
                 DataType = typeof(DateTimeOffset),
                 Pattern = skipped == 0 ? DatePattern : $"^(?:.*?(?>{DatePattern})){{{skipped}}}.*?({DatePattern})",
                 Culture = culture.Length == 0 ? null : culture
             }));
-            // Only a date such as 04/04/2026 leaves the order open; the other records then decide.
-            DateTime date = value is DateTimeOffset offset ? offset.Date : (DateTime)value;
-            if (date.Day != date.Month) return;
         }
     }
 
@@ -667,7 +668,7 @@ public static partial class HtmlDomExtraction {
                 object?[] exampleValues = definition.All ? (object?[])ReadLearnedValue(index, exampleItems[0], definition, name, baseUri)! : Array.Empty<object?>();
                 int examplesRead = Math.Max(1, exampleValues.Length);
                 // People copy a list from its start, so values before the first one are a label or belong to another list.
-                bool startsEarly = definition.All && !IsExampleValue(GetExampleValues(shown[0])[0]!, exampleValues[0]);
+                bool startsEarly = definition.All && !ReadsExampleValue(definition, GetExampleValues(shown[0])[0]!, exampleValues[0], baseUri);
                 foreach (IElement item in sample) {
                     object? value = ReadLearnedValue(index, item, definition, name, baseUri);
                     if (value == null || (value is string text && text.Length == 0) || (value is object?[] list && list.Length == 0)) continue;
@@ -694,6 +695,8 @@ public static partial class HtmlDomExtraction {
                     - (0.1 * truncated / sample.Length) - GetSelectorPenalty(definition.Selector)
                     - (definition.Attribute != null && !IsUriAttribute(definition.Attribute) ? 0.001 : 0)
                     - (definition.Pattern?[0] == '^' && definition.DataType != null ? 0.005 : 0)
+                    // A complete datetime attribute can hold the time that the visible date leaves out.
+                    - (definition.Pattern != null && definition.DataType == typeof(DateTimeOffset) ? 0.002 : 0)
                     - (definition.DataType == typeof(long) ? 0.0001 : definition.DataType == typeof(decimal) ? 0.0002 : 0);
                 if (best == null || score > best.Score) {
                     best = new LearnedRule(name, definition, coverage, resemblance, score, match.Element, index.GetPosition(match.Element), step, selector);
@@ -766,11 +769,8 @@ public static partial class HtmlDomExtraction {
             if (expected == null) continue;
             object? actual = ReadLearnedValue(index, exampleItems[example], definition, name, baseUri);
             List<object?> actualValues = new(definition.All ? actual as object?[] ?? Array.Empty<object?>() : new[] { actual });
-            // URL attributes are read as absolute URLs, and the example may show the link the way the page writes it.
-            bool isUrl = definition.ResolveUrl || (definition.Attribute != null && IsUriAttribute(definition.Attribute));
             foreach (object? value in GetExampleValues(expected)) {
-                int found = actualValues.FindIndex(item => IsExampleValue(value!, item)
-                    || (isUrl && value is (string or Uri) && IsExampleValue(ResolveUrl(FormatExampleText(value), baseUri), item)));
+                int found = actualValues.FindIndex(item => ReadsExampleValue(definition, value!, item, baseUri));
                 if (found < 0) return false;
                 // A value shown twice has to be there twice.
                 actualValues.RemoveAt(found);
@@ -779,6 +779,12 @@ public static partial class HtmlDomExtraction {
 
         return true;
     }
+
+    // URL attributes are read as absolute URLs, and the example may show the link the way the page writes it.
+    private static bool ReadsExampleValue(HtmlDomFieldDefinition definition, object expected, object? actual, Uri? baseUri) =>
+        IsExampleValue(expected, actual)
+        || ((definition.ResolveUrl || (definition.Attribute != null && IsUriAttribute(definition.Attribute)))
+            && expected is (string or Uri) && IsExampleValue(ResolveUrl(FormatExampleText(expected), baseUri), actual));
 
     private static bool IsExampleValue(object expected, object? actual) {
         if (actual == null) return false;
