@@ -1,6 +1,6 @@
 Describe 'Extraction by example' {
     BeforeAll {
-        Import-Module (Join-Path $PSScriptRoot '..' 'PSParseHTML.psd1') -Force
+        Import-Module (Join-Path $PSScriptRoot '../PSParseHTML.psd1') -Force
         $Page = @'
 <div class="grid">
   <div class="card"><h3><a href="/p/1">Desk</a></h3><span class="price">$1,080.50</span><i class="tag">oak</i><i class="tag">office</i></div>
