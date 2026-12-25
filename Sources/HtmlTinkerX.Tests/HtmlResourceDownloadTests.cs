@@ -163,4 +163,20 @@ public class HtmlResourceDownloadTests {
             return false;
         }
     }
+
+    [Fact]
+    public async Task SaveAsync_CopiesALocalPathWithoutABaseUrl() {
+        string directory = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        Directory.CreateDirectory(directory);
+        try {
+            string source = Path.Combine(directory, "source.css");
+            File.WriteAllText(source, "a{}");
+
+            string saved = await new HtmlResourceLink { Source = source }.SaveAsync(Path.Combine(directory, "saved.css"));
+
+            Assert.Equal("a{}", File.ReadAllText(saved));
+        } finally {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
 }

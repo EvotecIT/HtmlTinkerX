@@ -83,12 +83,12 @@ public static class HtmlWorkflowParser {
         List<HtmlCompatibilityFinding> findings = new();
 
         ILookup<string, IElement> elementsById = document.QuerySelectorAll("[id]")
-            .Where(static element => !string.IsNullOrWhiteSpace(element.Id))
+            .Where(static element => !string.IsNullOrEmpty(element.Id))
             .ToLookup(static element => element.Id!, StringComparer.Ordinal);
         ILookup<string, IElement> labelsByTarget = document.QuerySelectorAll("label[for]")
             .ToLookup(static label => label.GetAttribute("for")!, StringComparer.Ordinal);
 
-        foreach (IGrouping<string, IElement> duplicate in elementsById.Where(static group => group.Skip(1).Any())) {
+        foreach (IGrouping<string, IElement> duplicate in elementsById.Where(static group => !string.IsNullOrWhiteSpace(group.Key) && group.Skip(1).Any())) {
             foreach (IElement element in duplicate) {
                 AddFinding(findings, "duplicate-id", "Error", $"Duplicate id '{duplicate.Key}'.", element, "id", duplicate.Key);
             }

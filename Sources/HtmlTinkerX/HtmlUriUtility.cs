@@ -45,7 +45,7 @@ internal static class HtmlUriUtility {
         string trimmed = (value ?? string.Empty).Trim();
         if (trimmed.Length == 0) return string.Empty;
         if (TryCreateAbsolute(trimmed, out Uri? absolute)) return absolute!.AbsoluteUri;
-        if (HasExplicitScheme(trimmed)) return trimmed;
+        // A URL such as "https:app.js" is relative to a page with the same scheme.
         string normalized = trimmed.Replace('\\', '/');
         if (baseUri != null && Uri.TryCreate(baseUri, normalized, out Uri? resolved)) return resolved.AbsoluteUri;
         return trimmed[0] is '/' or '\\' ? normalized : trimmed;

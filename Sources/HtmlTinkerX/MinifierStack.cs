@@ -77,7 +77,7 @@ internal static class MinifierStack {
             if (isScript || string.Equals(element.Name, "style", StringComparison.OrdinalIgnoreCase)) {
                 for (HtmlNode? child = element.FirstChild; child != null; child = child.NextSibling) {
                     if (child is not HtmlTextBase text) continue;
-                    if (isScript && settings.MinifyJs) Add(ForScript(text.Slice.ToString()), isScript: true);
+                    if (isScript && settings.MinifyJs && IsMinifiedScriptType(element)) Add(ForScript(text.Slice.ToString()), isScript: true);
                     if (!isScript && settings.MinifyCss) Add(ForStyle(text.Slice.ToString()), isScript: false);
                 }
             }
@@ -101,10 +101,19 @@ internal static class MinifierStack {
                 stack = Math.Max(stack, needed);
             } else if (isScript) {
                 settings.MinifyJs = settings.MinifyJsAttributes = false;
+                LoggingMessages.Logger.WriteWarning("A script in the page nests too deeply to be minified. The scripts of the page are left unchanged.");
             } else {
                 settings.MinifyCss = settings.MinifyCssAttributes = false;
+                LoggingMessages.Logger.WriteWarning("A style in the page has too many or too deeply nested blocks to be minified. The styles of the page are left unchanged.");
             }
         }
+    }
+
+    // NUglify leaves templates, modules and other types alone. This accepts at least every type that it minifies.
+    private static bool IsMinifiedScriptType(HtmlElement script) {
+        string? type = script.Attributes?.FirstOrDefault(static attribute => string.Equals(attribute.Name, "type", StringComparison.OrdinalIgnoreCase))?.Value;
+        return string.IsNullOrWhiteSpace(type)
+            || new[] { "javascript", "ecmascript", "jscript", "json" }.Any(name => type!.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
     }
 
     // The syntax tree has no parentheses, so open brackets are counted as well. Returns null for invalid syntax.

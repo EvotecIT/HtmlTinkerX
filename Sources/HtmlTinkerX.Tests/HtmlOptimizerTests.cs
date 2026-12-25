@@ -156,6 +156,17 @@ public class HtmlOptimizerTests {
     }
 
     [Fact]
+    public void ALongTemplateDoesNotStopScriptsFromBeingMinified() {
+        string template = Repeat("<div>row {{ value }}</div>", 1000);
+        string html = $"<script type='text/template'>{template}</script><script>var value = [ 1 ] ;</script>";
+
+        string result = HtmlOptimizer.OptimizeHtml(html, cssDecodeEscapes: false);
+
+        Assert.Contains(template, result);
+        Assert.Contains("var value=[1]", result);
+    }
+
+    [Fact]
     public void LongChainsOfBranchesAreStillMinified() {
         string script = Repeat("if (value === 1) { run( 1 ); } else ", 300) + "{ stop( ); }";
 

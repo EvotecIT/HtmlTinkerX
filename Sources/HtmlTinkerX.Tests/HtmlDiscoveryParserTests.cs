@@ -548,6 +548,7 @@ Affected components: API, Batch</description>
     [InlineData("<base href='/docs/'>", "item", "https://example.org/docs/item")]
     [InlineData("<base href='https://cdn.example/'>", "/item", "https://cdn.example/item")]
     [InlineData("<base href='data:text/plain,x'>", "item", "https://example.org/a/item")]
+    [InlineData("", "https:item", "https://example.org/a/item")]
     [InlineData("", "//", "//")]
     public void ParsersResolveRelativeUrlsLikeABrowser(string baseElement, string url, string expected) {
         string html = $"<head>{baseElement}<link rel='canonical' href='{url}'></head><img src='{url}'><a href='{url}'>Item</a>";
