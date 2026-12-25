@@ -360,6 +360,10 @@ Select-HtmlData -Content $html -Example @{ Title = 'Desk'; Price = 120; Link = '
 - A value that lacks the class most other records use for it is left empty rather than guessed. If the page
   really uses several classes, for example a sale price, give one example of each.
 
+Numbers and dates can be part of a longer line, such as `By: Ann | 1,200 downloads | Updated: 12/21/2026`. Give the
+date as `[datetime]'2026-12-21'`, whichever way the page writes it. English, German, Polish and French dates with a
+four-digit year are recognised. For a list, start with its first value and add at least one more.
+
 `Find-HtmlSelector -Example` returns the rules instead of the records, so you can review them, change them
 or save them. Pass the page as a baseline to be told where the items went after a redesign:
 

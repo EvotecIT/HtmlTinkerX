@@ -244,6 +244,154 @@ public class HtmlDomLearningTests {
     }
 
     [Fact]
+    public void LearnFromExample_KeepsOneRecordWhenAnOwnerLinkRepeatsItsValues() {
+        static string Package(string name, params string[] owners) => $"<li class='package'><h2>{name}</h2><p>by "
+            + string.Concat(owners.Select(owner => $"<a data-id='{name}'>{owner}</a> ")) + "</p></li>";
+        string html = "<ul>" + Package("Alpha", "ann") + Package("Beta", "bob", "eve") + Package("Gamma", "kim", "lee", "max") + "</ul>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "Alpha"), ("Owner", "ann")));
+
+        Assert.Equal(new[] { "Alpha", "Beta", "Gamma" }, Extract(html, learned).Records.Select(static record => record.Values["Name"]));
+    }
+
+    [Fact]
+    public void LearnFromExample_StartsAListWhereTheExampleStarts() {
+        static string Card(string name, string owner, string tags) => $"<div class='card'><h3>{name}</h3><ul><li>{owner}</li></ul><ul><li>Tags</li>{tags}</ul></div>";
+        string html = Card("A", "ann", "<li><a class='tag'>x</a></li><li><a class='tag'>y</a></li><li><a class='tag'>z</a></li>")
+            + Card("B", "bob", "<li><a class='tag'>w</a></li>") + Card("C", "kim", "");
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Tags", new[] { "x", "y" })));
+
+        Assert.Equal(new[] { "x", "y", "z" }, (object?[])Extract(html, learned).Records[0].Values["Tags"]!);
+        Assert.Equal(new[] { "w" }, (object?[])Extract(html, learned).Records[1].Values["Tags"]!);
+    }
+
+    [Theory]
+    [InlineData("By: ann | Updated: 12/21/2026 | Version: 1.4", "By: bob | Updated: 1/5/2027 | Version: 2.0", 1, 5)]
+    [InlineData("Updated 21.12.2026", "Updated 05.01.2027", 1, 5)]
+    [InlineData("Posted 21/12/2026 10:30", "Posted 05/01/2027 09:15", 1, 5)]
+    [InlineData("Published December 21, 2026 by ann", "Published January 5, 2027 by bob", 1, 5)]
+    [InlineData("Dodano 21 grudnia 2026", "Dodano 5 stycznia 2027", 1, 5)]
+    [InlineData("Erstellt am 21. Dezember 2026", "Erstellt am 5. Januar 2027", 1, 5)]
+    [InlineData("Created 1 Mar 2020, updated 21 Dec 2026", "Created 2 Mar 2020, updated 5 Jan 2027", 1, 5)]
+    public void LearnFromExample_FindsDatesInsideText(string first, string second, int month, int day) {
+        string html = $"<p><b>A</b><i>{first}</i></p><p><b>B</b><i>{second}</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 12, 21))));
+
+        Assert.Equal(new DateTime(2027, month, day), ((DateTimeOffset)Extract(html, learned).Records[1].Values["Date"]!).Date);
+    }
+
+    [Theory]
+    [InlineData("Updated: 2027-01-05T10:30:00+02:00", 0)]
+    [InlineData("Updated: 2027-01-05T08:30:00Z", 0)]
+    [InlineData("Updated: 5 January 2027 08:30 GMT by bob", 0)]
+    [InlineData("Updated: 2027-01-05 10:30:00.250 +0200", 250)]
+    [InlineData("Updated: 2027-01-05T10:30:00.25000000+02:00", 250)]
+    public void LearnFromExample_KeepsTheTimeZoneOfADateInsideText(string second, int milliseconds) {
+        string html = $"<p><b>A</b><i>Updated: 2026-12-21T10:30:00+02:00</i></p><p><b>B</b><i>{second}</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 12, 21))));
+        IReadOnlyList<HtmlDomExtractionRecord> records = Extract(html, learned).Records;
+
+        Assert.Equal(new DateTime(2026, 12, 21, 8, 30, 0), ((DateTimeOffset)records[0].Values["Date"]!).UtcDateTime);
+        Assert.Equal(new DateTime(2027, 1, 5, 8, 30, 0, milliseconds), ((DateTimeOffset)records[1].Values["Date"]!).UtcDateTime);
+    }
+
+    [Theory]
+    [InlineData("5 Mai 2027", "de-DE")]
+    [InlineData("5 May 2027", null)]
+    public void LearnFromExample_ReadsMonthNamesInTheLanguageOfTheOtherRecords(string second, string? culture) {
+        string html = $"<p><b>A</b><i>Stand: 21 April 2026</i></p><p><b>B</b><i>Stand: {second}</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 4, 21))));
+
+        Assert.Equal(new DateTime(2027, 5, 5), ((DateTimeOffset)Extract(html, learned).Records[1].Values["Date"]!).Date);
+        Assert.Equal(culture, learned.Fields.Single(static field => field.Name == "Date").Definition.Culture);
+    }
+
+    [Fact]
+    public void LearnFromExample_PrefersACompleteDateAttributeToTheVisibleDay() {
+        const string html = "<p><b>A</b><time datetime='2026-05-02T10:30:00Z'>Updated: 2026-05-02</time></p><p><b>B</b><time datetime='2026-05-03T11:30:00Z'>Updated: 2026-05-03</time></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 5, 2))));
+
+        Assert.Equal(new DateTimeOffset(2026, 5, 3, 11, 30, 0, TimeSpan.Zero), Extract(html, learned).Records[1].Values["Date"]);
+    }
+
+    [Fact]
+    public void LearnFromExample_UsesTheDateOrderThatFitsEveryExample() {
+        const string html = "<p><b>A</b><i>Created 05/04/2026, updated 04/05/2026</i></p><p><b>B</b><i>Created 06/04/2026, updated 25/05/2026</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, new[] {
+            Example(("Name", "A"), ("Date", new DateTime(2026, 5, 4))), Example(("Name", "B"), ("Date", new DateTime(2026, 5, 25))) });
+
+        Assert.Equal(new[] { 4, 25 }, Extract(html, learned).Records.Select(static record => ((DateTimeOffset)record.Values["Date"]!).Day));
+    }
+
+    [Fact]
+    public void LearnFromExample_StartsAListOfRelativeLinksWhereTheExampleStarts() {
+        static string Card(string name, string links) => $"<div class='card'><h3>{name}</h3><p class='nav'><a href='/x'>x</a></p><p class='files'>{links}</p></div>";
+        string html = Card("A", "<a href='/a1'>1</a><a href='/a2'>2</a>") + Card("B", "<a href='/b1'>1</a>");
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Files", new[] { "/a1", "/a2" })), BaseUri);
+
+        Assert.Equal(new[] { "https://shop.example/b1" }, (object?[])Extract(html, learned).Records[1].Values["Files"]!);
+    }
+
+    [Fact]
+    public void LearnFromExample_LetsOtherRecordsDecideTheOrderOfAnAmbiguousDate() {
+        const string html = "<p><b>A</b><i>04/04/2026</i></p><p><b>B</b><i>25/04/2026</i></p><p><b>C</b><i>05/04/2026</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Date", new DateTime(2026, 4, 4))));
+
+        Assert.Equal(new[] { 4, 25, 5 }, Extract(html, learned).Records.Select(static record => ((DateTimeOffset)record.Values["Date"]!).Day));
+    }
+
+    [Theory]
+    [InlineData("2.0 | beta", "2.0")]
+    [InlineData("2.0 \u2013 beta", "2.0 \u2013 beta")]
+    public void LearnFromExample_EndsALabelledValueAtTheSeparatorOfTheExample(string text, string expected) {
+        string html = $"<p><b>A</b><i>Version: 1.4 | MIT</i></p><p><b>B</b><i>Version: {text} | MIT</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Version", "1.4")));
+
+        Assert.Equal(expected, Extract(html, learned).Records[1].Values["Version"]);
+    }
+
+    [Theory]
+    [InlineData("{0}")]
+    [InlineData("<span>{0}</span>")]
+    public void LearnFromExample_ChoosesBetweenEqualDatesWithTheNextExample(string created) {
+        string html = $"<p><b>A</b><i>Created {string.Format(created, "21 Dec 2026")}, updated 21 Dec 2026</i></p>"
+            + $"<p><b>B</b><i>Created {string.Format(created, "20 Dec 2026")}, updated 5 Jan 2027</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, new[] {
+            Example(("Name", "A"), ("Date", new DateTime(2026, 12, 21))), Example(("Name", "B"), ("Date", new DateTime(2027, 1, 5))) });
+
+        Assert.Equal(new DateTime(2027, 1, 5), ((DateTimeOffset)Extract(html, learned).Records[1].Values["Date"]!).Date);
+    }
+
+    [Fact]
+    public void LearnFromExample_FindsTheLabelAfterAnotherSeparator() {
+        const string html = "<p><b>A</b><i>Version: 1.4 | MIT</i></p><p><b>B</b><i>By: bob \u2022 Version: 2.0 | Apache</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Version", "1.4")));
+
+        Assert.Equal("2.0", Extract(html, learned).Records[1].Values["Version"]);
+    }
+
+    [Fact]
+    public void LearnFromExample_FindsALabelledValueBetweenOtherValues() {
+        const string html = "<p><b>A</b><i>By: ann | 12 downloads | Version: 1.4.0 | MIT</i></p><p><b>B</b><i>By: bob, eve | 7 downloads | Version: 2.0.1-beta | Apache</i></p>";
+
+        HtmlLearnedExtraction learned = HtmlDomExtraction.LearnFromExample(html, Example(("Name", "A"), ("Version", "1.4.0"), ("Downloads", 12)));
+
+        Assert.Empty(learned.Warnings);
+        Assert.Equal(new[] { "1.4.0", "2.0.1-beta" }, Extract(html, learned).Records.Select(static record => record.Values["Version"]));
+    }
+
+    [Fact]
     public void LearnFromExample_ReadsBothValuesOfAListThatShowsOneTwice() {
         const string html = "<p><b>A</b><i class='tag'>sale</i><i class='tag'>sale</i></p><p><b>B</b><i class='tag'>new</i><i class='tag'>oak</i></p>";
 
