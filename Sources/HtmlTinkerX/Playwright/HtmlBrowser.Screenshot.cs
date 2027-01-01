@@ -1,4 +1,5 @@
 ﻿using Microsoft.Playwright;
+using ChartForgeX;
 using ChartForgeX.Composition;
 using ChartForgeX.Core;
 using ChartForgeX.Primitives;
@@ -186,19 +187,18 @@ public static partial class HtmlBrowser {
             if (overlayText != null && overlayText.Length > 0) {
                 composition.DrawText(10, 10, Math.Max(1, composition.Width - 20), overlayText, 20, ChartColors.Red);
             }
-            byte[] processed = options.Format == ImageFormat.Gif
-                ? composition.ToRgbaImage().ToGif()
-                : composition.ToRasterImage(ToRasterImageFormat(options.Format), GetRasterImageOptions(options.Quality));
+            byte[] processed = composition.Render(ToOutputFormat(options.Format), GetRasterImageOptions(options.Quality)).ToBytes();
             File.WriteAllBytes(fullPath, processed);
         } else {
             File.WriteAllBytes(fullPath, data);
         }
     }
 
-    private static RasterImageFormat ToRasterImageFormat(ImageFormat format) => format switch {
-        ImageFormat.Jpeg => RasterImageFormat.Jpeg,
-        ImageFormat.Bmp => RasterImageFormat.Bmp,
-        _ => RasterImageFormat.Png
+    private static OutputFormat ToOutputFormat(ImageFormat format) => format switch {
+        ImageFormat.Jpeg => OutputFormat.Jpeg,
+        ImageFormat.Bmp => OutputFormat.Bmp,
+        ImageFormat.Gif => OutputFormat.Gif,
+        _ => OutputFormat.Png
     };
 
     private static RasterImageOptions GetRasterImageOptions(int quality) => new() {
