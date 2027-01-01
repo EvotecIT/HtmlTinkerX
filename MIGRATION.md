@@ -6,6 +6,10 @@ HtmlTinkerX now uses OfficeIMO 4. Projects that also reference OfficeIMO package
 - `HtmlParserToMarkdown.ConvertToMarkdownDocument` and `HtmlPageDocument.Content` return OfficeIMO 4 types. For example, image blocks have `AltText` and `Hyperlink` instead of `Alt` and `LinkUrl`. The [OfficeIMO 4.0 upgrade guide](https://github.com/EvotecIT/OfficeIMO/blob/master/Docs/Migration/4.0/README.md) lists every change.
 - PowerShell commands and their parameters are unchanged.
 
+## Changes in 4.0.2
+
+- Screenshots use ChartForgeX 5.8. HtmlTinkerX 4.0.1 and earlier can't take screenshots in a project that also uses ChartForgeX 5.8, so update both together.
+
 ## Changes in 4.0.1
 
 - Suggested fields from `Find-HtmlSelector` return repeated siblings, such as tags, as one list. Names such as `Link2` and `Link3` become a single `Link` field with `All = $true` when the number of siblings clearly varies. Table cells, and siblings where only the last one is sometimes missing, stay separate fields.
